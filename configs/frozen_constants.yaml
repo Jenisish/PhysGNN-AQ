@@ -1,0 +1,236 @@
+# PhysGNN-AQ: frozen execution constants.
+# These values are the binding research-engineering contract.
+# Do not change without updating tests and notebooks.
+
+timezone: "Asia/Kolkata"
+seed_global: 42
+seeds_headline: 3
+
+constants:
+  earth_radius_km: 6371.0
+
+study:
+  cities: ["Delhi", "Mumbai", "Pune"]
+  contingency_city: "Lucknow"
+  start_date: "2024-01-01"
+  end_date: "2025-12-31"
+
+openmeteo:
+  max_retries: 5
+  base_delay: 10
+  max_delay: 300
+
+ingestion:
+  osm_buffer_meters: 1000
+  modis_scale_meters: 1000
+  openaq_max_pages: 1000
+
+openaq:
+  base_url: "https://api.openaq.org/v3"
+  iso: "IN"
+  pm25_parameter_ids: [2]
+  preferred_endpoint: "measurements/hourly"
+  cpcb_provider_id: 168
+  city_bboxes:
+    Delhi: [76.75, 28.35, 77.45, 28.95]
+    Mumbai: [72.75, 18.85, 73.10, 19.35]
+    Pune: [73.65, 18.35, 74.10, 18.75]
+    Lucknow: [80.75, 26.70, 81.05, 27.05]
+
+city_centers:
+  # Centers of the openaq.city_bboxes above: [lat, lon]
+  Delhi: [28.65, 77.10]
+  Mumbai: [19.10, 72.925]
+  Pune: [18.55, 73.875]
+  Lucknow: [26.875, 80.90]
+
+cpcb_opencity:
+  ckan_base_url: "https://data.opencity.in/api/3/action"
+  datasets:
+    Delhi: {package_id: "0dc7b9fe-9fd4-46ee-a37e-88f0bd6f6362", name: "delhi-hourly-air-quality-reports"}
+    Mumbai: {package_id: "a99667bf-a5b8-40ae-9553-1329847292f4", name: "mumbai-hourly-air-quality-reports"}
+    Pune: {package_id: "b16b4972-1d7e-4b7e-b1d6-23228cc63c83", name: "pune-hourly-air-quality-reports"}
+  timestamp_col: "Timestamp"
+  pm25_col: "PM2.5 (µg/m³)"
+  frequency: "15min"
+  source_note: "CPCB CCR 15-minute CSVs mirrored by data.opencity.in"
+
+label:
+  daily_valid_min_hours: 18
+  pm25_unit: "ug/m3"
+  pm25_bounds: [2, 1000]
+  usable_station:
+    min_valid_days: 250
+    max_missing_pct: 0.50
+    max_drift_segment_days: 30
+    require_valid_coords: true
+
+gate0:
+  coverage_basis: "cpcb_registry_station_count"
+  coverage_min: 0.70
+  coverage_clip_max: 1.0
+  usable_stations_per_city_min: 5
+
+gate1:
+  aod_valid_min: 0.55
+
+gate3:
+  xgboost_r2_min: 0.60
+  xgboost_r2_refeature_min: 0.50
+  refeature_max_passes: 2
+
+imputation:
+  spatial_knn_k: 3
+  temporal_window_days: 3
+  flag_suffix: "_imputed"
+  aod_rh_pbl_adj_when_missing: "use_imputed_aod"
+
+features:
+  season_map:
+    1: "winter"
+    2: "winter"
+    3: "pre_monsoon"
+    4: "pre_monsoon"
+    5: "pre_monsoon"
+    6: "monsoon"
+    7: "monsoon"
+    8: "monsoon"
+    9: "post_monsoon"
+    10: "post_monsoon"
+    11: "post_monsoon"
+    12: "winter"
+  lulc_encoding: "one_hot"
+  era5_daily: "mean"
+  era5_overpass_window_local: ["10:00", "14:00"]
+  viirs: "VNL_V2_annual_per_year"
+  osm_snapshot: "geofabrik_india_2024-01-01"
+  lag_cols:
+    - "aod_550_mean"
+    - "t2m_mean"
+    - "ws10_mean"
+    - "blh_mean"
+    - "tp_sum"
+  lag_periods: [1]
+  city_avg_cols:
+    - "aod_550_mean"
+    - "t2m_mean"
+    - "ws10_mean"
+    - "blh_mean"
+    - "tp_sum"
+  id_drop_cols:
+    - "city"
+    - "station_name"
+    - "date_ist"
+    - "pm25"
+    - "split"
+    - "station_fold"
+    - "location_id"
+    - "sensor_id"
+    - "location_name"
+  baseline_drop_engineered:
+    - "city_month"
+    - "city_year"
+  city_avg_keys:
+    - "city"
+    - "season"
+  pm25_lag_prefixes:
+    - "pm25_lag"
+    - "pm25_roll"
+
+graph:
+  builder: "knn_haversine"
+  k_neighbors: 10          # must match st_gnn.k_neighbors
+  max_dist_km: 100.0       # must match st_gnn.max_dist_km
+  kernel: "gaussian"
+  sigma: "median_distance" # sigma = median(edge distances); edge_weight = exp(-dist/sigma)
+  undirected: true
+  self_loops: false
+
+st_gnn:
+  hidden: 128
+  gru_hidden: 128
+  temporal_window: 7
+  lr: 0.001
+  epochs: 50
+  patience: 10
+  physics_alpha: 0.01
+  physics_alpha_sweep: [0.0, 0.01, 0.1, 0.5, 1.0]
+  dropout: 0.3
+  num_layers: 3
+  weight_decay: 1.0e-5
+  skip_input: true
+  conv_type: "sage"
+  gat_heads: 1
+  alpha_temporal: 0.0
+  device: "cpu"
+  val_fold: 0
+  k_neighbors: 10
+  max_dist_km: 100.0
+  uncertainty: "quantile"
+  quantiles: [0.05, 0.50, 0.95]
+  baseline_r2: 0.6938
+  fallback_r2: 0.60
+  z_score_90: 1.6448536269514722
+
+losses:
+  physics:
+    spatial_smoothness: "MSE(pred[src] - pred[dst]) weighted by edge_weight"
+    temporal_smoothness: "MSE(pred[t] - pred[t-1]) across consecutive daily snapshots"
+    alpha_spatial: 1.0
+    alpha_temporal: 1.0
+
+cv:
+  fold_assignment: "hash(station_id, 42) mod n_folds"
+  n_station_folds: 5       # feature alignment + baseline inner CV station-hash folds
+  test_block_weeks: 4
+  embargo_weeks: 1
+  calibration_split: "3way_station_split"
+
+metrics:
+  scale: "ug_m3_original"
+  r2_headline: "pooled"
+  best_baseline: "min_pooled_lsocv_rmse"
+  significance: "nadeau_bengio_corrected_t + station_timeblock_block_bootstrap"
+  picp_report: ["overall", "observed_aod_only"]
+
+uq:
+  mc_dropout_passes: 50
+  mc_dropout_rate: 0.3
+  mondrian_bins: "city x season"
+  mondrian_min_bin: 50
+
+transfer:
+  fewshot_k: [1, 2, 3]
+  fewshot_station_choice: "top_k_by_valid_days"
+  fewshot_embargo: true
+  fewshot_adaptation: ["scaler_only", "finetune_le20ep_low_lr"]
+
+infra:
+  tracker: "mlflow_local"
+  config: "hydra_omegaconf"
+  logging: "json_lines -> reports/logs/<run_id>.jsonl"
+  data_versioning: "dvc_or_hashed_manifest"
+  test_framework: "pytest"
+  critical_coverage: {cv: 0.90, alignment: 0.90}
+  drift_action: "exclude_label_keep_features"
+  relocation_jump_km: 1.0
+
+baselines:
+  tabular: ["IDW", "Kriging", "RandomForest", "XGBoost", "LightGBM", "CatBoost"]
+  deep: ["CNN_LSTM", "ConvLSTM", "Vanilla_STGNN"]
+  xgboost:
+    param_grid:
+      xgb__max_depth: [4, 6]
+      xgb__learning_rate: [0.05, 0.1]
+      xgb__n_estimators: [300, 500]
+      xgb__subsample: [0.8]
+      xgb__colsample_bytree: [0.8]
+    fixed_params:
+      subsample: 0.8
+      colsample_bytree: 0.8
+    n_jobs: 4
+
+grid_search:
+  n_jobs: 1
+  verbose: 0
+  scoring: "r2"

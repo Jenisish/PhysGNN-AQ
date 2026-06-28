@@ -1,0 +1,34 @@
+# PhysGNN-AQ dependencies
+# Core data & I/O
+pandas>=2.0.0,<3.0.0
+pandera>=0.18.0,<1.0.0
+pyarrow>=14.0.0,<16.0.0
+pyyaml>=6.0.1,<7.0.0
+requests>=2.31.0,<3.0.0
+requests-cache>=1.1.0,<2.0.0
+
+# Numerics
+numpy>=1.24.0,<2.0.0
+
+# ML / Deep Learning
+torch>=2.1.0,<3.0.0
+torch-geometric>=2.4.0,<3.0.0
+xgboost>=2.0.0,<3.0.0
+scikit-learn>=1.3.0,<2.0.0
+
+# Visualization
+matplotlib>=3.8.0,<4.0.0
+seaborn>=0.13.0,<1.0.0
+
+# Weather API client
+openmeteo-requests>=1.1.0,<2.0.0
+
+# Jupyter execution
+jupyter>=1.0.0,<2.0.0
+nbconvert>=7.12.0,<8.0.0
+
+# Testing
+pytest>=7.4.0,<8.0.0
+
+# Linting (optional but recommended)
+ruff>=0.1.0

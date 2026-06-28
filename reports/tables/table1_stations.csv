@@ -1,0 +1,75 @@
+city,station_name,location_name,lat,lon,valid_days,first_day,last_day,missing_pct,usable
+Delhi,"Alipur, Delhi - DPCC","Alipur, Delhi - DPCC",28.815329,77.15301,704,2024-01-01,2025-12-31,0.0369357045143639,True
+Delhi,"Anand Vihar, Delhi - DPCC","Anand Vihar, New Delhi - DPCC",28.646835,77.316032,627,2024-01-01,2025-12-31,0.14227086183310533,True
+Delhi,"Ashok Vihar, Delhi - DPCC","Ashok Vihar, Delhi - DPCC",28.695381,77.181665,716,2024-01-01,2025-12-31,0.020519835841313228,True
+Delhi,"Aya Nagar, Delhi - IMD","Aya Nagar, New Delhi - IMD",28.474261,77.131606,708,2024-01-01,2025-12-31,0.03146374829001364,True
+Delhi,"Bawana, Delhi - DPCC","Bawana, Delhi - DPCC",28.7762,77.051074,719,2024-01-01,2025-12-31,0.01641586867305067,True
+Delhi,"Burari Crossing, Delhi - IMD","Burari Crossing, New Delhi - IMD",28.7256504,77.2011573,683,2024-01-01,2025-12-31,0.06566347469220246,True
+Delhi,"CRRI Mathura Road, Delhi - IMD","CRRI Mathura Road, New Delhi - IMD",28.5512005,77.2735737,647,2024-01-01,2025-12-31,0.11491108071135436,True
+Delhi,"Chandni Chowk, Delhi - IITM","Chandni Chowk, Delhi - IITM",28.656756,77.227234,414,2024-03-06,2025-12-31,0.3783783783783784,True
+Delhi,"DTU, Delhi - CPCB","DTU, New Delhi - CPCB",28.7500499,77.1112615,679,2024-01-01,2025-12-31,0.07113543091655272,True
+Delhi,"Dr. Karni Singh Shooting Range, Delhi - DPCC","Dr. Karni Singh Shooting Range, Delhi - DPCC",28.498571,77.26484,714,2024-01-01,2025-12-31,0.023255813953488413,True
+Delhi,"Dwarka-Sector 8, Delhi - DPCC ","Dwarka-Sector 8, Delhi - DPCC ",28.5710274,77.0719006,725,2024-01-01,2025-12-31,0.008207934336525335,True
+Delhi,"IGI Airport (T3), Delhi - IMD","IGI Airport (T3), Delhi - IMD",28.5627763,77.1180053,679,2024-01-01,2025-12-31,0.07113543091655272,True
+Delhi,"IHBAS, Dilshad Garden, Delhi - CPCB","IHBAS, Delhi - CPCB",28.6821,77.305,677,2024-01-01,2025-12-31,0.0738714090287278,True
+Delhi,"ITO, Delhi - CPCB","ITO, New Delhi - CPCB",28.628624,77.24106,687,2024-01-01,2025-12-31,0.06019151846785231,True
+Delhi,"Jahangirpuri, Delhi - DPCC","Jahangirpuri, Delhi - DPCC",28.73282,77.170633,695,2024-01-01,2025-12-31,0.0492476060191519,True
+Delhi,"Jawaharlal Nehru Stadium, Delhi - DPCC","Jawaharlal Nehru Stadium, Delhi - DPCC",28.58028,77.233829,699,2024-01-01,2025-12-31,0.04377564979480164,True
+Delhi,"Lodhi Road, Delhi - IITM","Lodhi Road, New Delhi - IMD",28.5918245,77.2273074,502,2024-01-11,2025-12-26,0.2988826815642458,True
+Delhi,"Major Dhyan Chand National Stadium, Delhi - DPCC","Major Dhyan Chand National Stadium, Delhi - DPCC",28.611281,77.237738,695,2024-01-01,2025-12-31,0.0492476060191519,True
+Delhi,"Mandir Marg, Delhi - DPCC","Mandir Marg, Delhi - DPCC",28.6341,77.2005,613,2024-01-01,2025-12-31,0.16142270861833108,True
+Delhi,"Mundka, Delhi - DPCC","Mundka, Delhi - DPCC",28.684678,77.076574,705,2024-01-01,2025-12-31,0.035567715458276306,True
+Delhi,"NSIT Dwarka, Delhi - CPCB","NSIT Dwarka, Delhi - CPCB",28.60909,77.0325413,701,2024-01-01,2025-12-31,0.041039671682626566,True
+Delhi,"Najafgarh, Delhi - DPCC","Najafgarh, Delhi - DPCC",28.570173,76.933762,678,2024-01-01,2025-12-31,0.0725034199726402,True
+Delhi,"Narela, Delhi - DPCC","Narela, Delhi - DPCC",28.822836,77.101981,723,2024-01-01,2025-12-31,0.01094391244870041,True
+Delhi,"Nehru Nagar, Delhi - DPCC",Nehru Nagar,26.470308800000005,80.3251749,718,2024-01-01,2025-12-31,0.017783857729138153,True
+Delhi,"North Campus, DU, Delhi - IMD","North Campus, DU, Delhi - IMD",28.6573814,77.1585447,713,2024-01-01,2025-12-31,0.024623803009575895,True
+Delhi,"Okhla Phase-2, Delhi - DPCC","Okhla Phase-2, Delhi - DPCC",28.530785,77.271255,711,2024-01-01,2025-12-31,0.02735978112175108,True
+Delhi,"Patparganj, Delhi - DPCC","Patparganj, Delhi - DPCC",28.623748,77.287205,714,2024-01-02,2025-12-31,0.021917808219178103,True
+Delhi,"Punjabi Bagh, Delhi - DPCC","Punjabi Bagh, Delhi - DPCC",28.674045,77.131023,688,2024-01-01,2025-12-31,0.05882352941176472,True
+Delhi,"Pusa, Delhi - DPCC","Pusa, Delhi - IMD",28.639645,77.146263,704,2024-01-01,2025-12-31,0.0369357045143639,True
+Delhi,"R K Puram, Delhi - DPCC","R K Puram, Delhi - DPCC",28.563262,77.186937,693,2024-01-01,2025-12-31,0.051983584131326976,True
+Delhi,"Rohini, Delhi - DPCC","Rohini, Delhi - DPCC",28.732528,77.11992,716,2024-01-01,2025-12-31,0.020519835841313228,True
+Delhi,"Shadipur, Delhi - CPCB","Shadipur, Delhi - CPCB",28.651699999999998,77.1581,688,2024-01-01,2025-12-31,0.05882352941176472,True
+Delhi,"Sirifort, Delhi - CPCB","Sirifort, Delhi - CPCB",28.5504249,77.2159377,612,2024-01-01,2025-12-31,0.16279069767441856,True
+Delhi,"Sonia Vihar, Delhi - DPCC","Sonia Vihar, Delhi - DPCC",28.710508,77.249485,692,2024-01-01,2025-12-31,0.05335157318741446,True
+Delhi,"Sri Aurobindo Marg, Delhi - DPCC","Sri Aurobindo Marg, Delhi - DPCC",28.531346,77.190156,702,2024-01-01,2025-12-31,0.03967168262653897,True
+Delhi,"Vivek Vihar, Delhi - DPCC","Vivek Vihar, Delhi - DPCC",28.672342,77.31526,695,2024-01-01,2025-12-31,0.0492476060191519,True
+Delhi,"Wazirpur, Delhi - DPCC","Wazirpur, Delhi - DPCC",28.699793,77.165453,708,2024-01-01,2025-12-31,0.03146374829001364,True
+Mumbai,"Bandra Kurla Complex, Mumbai - IITM","Bandra Kurla Complex, Mumbai - IITM",19.0627,72.84614,179,2025-04-08,2025-12-28,0.3245283018867925,False
+Mumbai,"Borivali East, Mumbai - IITM","Borivali East, Mumbai - MPCB",19.227474,72.864394,628,2024-01-01,2025-12-31,0.14090287277701774,True
+Mumbai,"Byculla, Mumbai - BMC","Byculla, Mumbai - BMC",18.9767,72.838,697,2024-01-01,2025-12-31,0.046511627906976716,True
+Mumbai,"Chakala-Andheri East, Mumbai - IITM","Chakala-Andheri East, Mumbai - IITM",19.11074,72.86084,440,2024-01-01,2025-12-31,0.39808481532147744,True
+Mumbai,"Chembur, Mumbai - MPCB","Chembur, Mumbai - MPCB",19.0364585,72.8954371,673,2024-01-01,2025-12-31,0.07934336525307795,True
+Mumbai,"Chhatrapati Shivaji Intl. Airport (T2), Mumbai - MPCB","Chhatrapati Shivaji Intl. Airport (T2), Mumbai - MPCB",19.10078,72.87462,632,2024-01-01,2025-12-31,0.1354309165526676,True
+Mumbai,"Colaba, Mumbai - MPCB","Colaba, Mumbai - MPCB",18.91,72.82,576,2024-01-01,2025-12-29,0.2098765432098766,True
+Mumbai,"Deonar, Mumbai - IITM","Deonar, Mumbai - IITM",19.04946,72.923,466,2024-01-23,2025-12-31,0.3427362482369535,True
+Mumbai,"Ghatkopar, Mumbai - BMC","Ghatkopar, Mumbai - BMC",19.083694,72.920967,664,2024-01-01,2025-12-31,0.09165526675786595,True
+Mumbai,"Kandivali East, Mumbai - MPCB","Kandivali East, Mumbai - MPCB",19.2058,72.8682,613,2024-01-01,2025-12-31,0.16142270861833108,True
+Mumbai,"Kandivali West, Mumbai - BMC","Kandivali West, Mumbai - BMC",19.215859,72.831718,587,2024-01-01,2025-12-31,0.19699042407660738,True
+Mumbai,"Kherwadi_Bandra East, Mumbai - MPCB","Kherwadi_Bandra East, Mumbai - MPCB",19.0632143,72.8456324,700,2024-01-02,2025-12-31,0.04109589041095896,True
+Mumbai,"Khindipada-Bhandup West, Mumbai - IITM","Khindipada-Bhandup West, Mumbai - IITM",19.164394,72.928297,462,2024-01-01,2025-05-26,0.09765625,True
+Mumbai,"Kurla, Mumbai - MPCB","Kurla, Mumbai - MPCB",19.0863,72.8888,619,2024-01-01,2025-12-31,0.15321477428180574,True
+Mumbai,"Malad West, Mumbai - IITM","Malad West, Mumbai - IITM",19.19709,72.82204,571,2024-01-01,2025-12-31,0.2188782489740082,True
+Mumbai,"Mazgaon, Mumbai - IITM","Siddharth Nagar-Worli, Mumbai - IITM",19.000083,72.813993,483,2024-01-01,2025-12-31,0.3392612859097127,True
+Mumbai,"Mindspace-Malad West, Mumbai - MPCB","Mindspace-Malad West, Mumbai - MPCB",19.1878657,72.8304069,693,2024-01-01,2025-12-31,0.051983584131326976,True
+Mumbai,"Mulund West, Mumbai - MPCB","Mulund West, Mumbai - MPCB",19.175,72.9419,633,2024-01-01,2025-12-31,0.13406292749658,True
+Mumbai,"Powai, Mumbai - MPCB","Powai, Mumbai - MPCB",19.1375,72.915056,595,2024-01-01,2025-12-31,0.18604651162790697,True
+Mumbai,"Sewri, Mumbai - BMC","Sewri, Mumbai - BMC",19.000084,72.85673,512,2024-01-01,2025-12-31,0.29958960328317374,True
+Mumbai,"Shivaji Nagar, Mumbai - BMC","Shivaji Nagar, Jhansi - UPPCB",25.4547,78.6039,546,2024-01-01,2025-12-31,0.25307797537619703,True
+Mumbai,"Sion, Mumbai - MPCB","Sion, Mumbai - MPCB",19.047,72.8746,611,2024-01-01,2025-12-30,0.16301369863013704,True
+Mumbai,"Vasai West, Mumbai - MPCB","Vasai West, Mumbai - MPCB",19.3832,72.8204,505,2024-01-01,2025-11-24,0.2723342939481268,True
+Mumbai,"Vile Parle West, Mumbai - MPCB","Vile Parle West, Mumbai - MPCB",19.10861,72.83622,576,2024-01-01,2025-12-31,0.21203830369357046,True
+Mumbai,"Worli, Mumbai - MPCB","Worli, Mumbai - MPCB",18.9936162,72.8128113,588,2024-01-01,2025-12-20,0.18333333333333335,True
+Pune,"Alandi, Pune - IITM","Alandi, Pune - IITM",18.675076,73.892743,251,2024-01-01,2025-01-25,0.3580562659846548,True
+Pune,"Bhosari, Pune - IITM","Bhosari, Pune - IITM",18.640051,73.848956,381,2024-01-01,2025-09-17,0.39137380191693294,True
+Pune,"Bhumkar Nagar, Pune - IITM","Bhumkar Nagar, Pune - IITM",18.60577,73.749976,517,2024-06-11,2025-12-31,0.0913884007029877,True
+Pune,"Dhankawadi, Pune - IITM","Transport Nagar-Nigdi, Pune - IITM",18.664282,73.763966,160,2025-01-16,2025-12-30,0.5415472779369628,False
+Pune,"Hadapsar, Pune - IITM","Hadapsar, Pune - IITM",18.501793,73.927532,283,2024-05-22,2025-12-31,0.5195246179966044,False
+Pune,"Karve Road, Pune - MPCB",AAQMS Karve Road Pune,18.497484,73.81349,422,2024-01-01,2025-05-23,0.17092337917485267,True
+Pune,"Katraj Dairy, Pune - MPCB","Katraj Dairy, Pune - MPCB",18.45445,73.854155,546,2024-01-02,2025-12-31,0.2520547945205479,True
+Pune,"Mhada Colony, Pune - IITM","Mhada Colony, Pune - IITM",18.57304,73.927715,653,2024-01-01,2025-12-31,0.10670314637482903,True
+Pune,"Panchawati_Pashan, Pune - IITM","Panchawati_Pashan, Pune - IITM",18.536457,73.805454,450,2024-07-19,2025-12-31,0.15254237288135597,True
+Pune,"Revenue Colony-Shivajinagar, Pune - IITM","Revenue Colony-Shivajinagar, Pune - IITM",18.530085,73.849598,618,2024-01-02,2025-12-31,0.1534246575342466,True
+Pune,"Savitribai Phule Pune University, Pune - MPCB","Savitribai Phule Pune University, Pune - MPCB",18.547056,73.826908,655,2024-01-01,2025-12-31,0.10396716826265395,True
+Pune,"Transport Nagar-Nigdi, Pune - IITM","Transport Nagar-Nigdi, Pune - IITM",18.664282,73.763966,293,2024-01-01,2025-01-14,0.22894736842105268,True

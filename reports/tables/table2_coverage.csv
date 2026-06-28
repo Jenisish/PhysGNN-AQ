@@ -1,0 +1,4 @@
+city,total,stations_found,coverage_raw,coverage
+Delhi,40,37,0.925,0.925
+Mumbai,18,25,1.3888888888888888,1.0
+Pune,6,12,2.0,1.0

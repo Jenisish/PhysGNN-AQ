@@ -1,0 +1,54 @@
+{
+  "coverage": [
+    {
+      "city": "Delhi",
+      "coverage": 0.925,
+      "coverage_raw": 0.925,
+      "stations_found": 37,
+      "total": 40
+    },
+    {
+      "city": "Mumbai",
+      "coverage": 1.0,
+      "coverage_raw": 1.3888888888888888,
+      "stations_found": 25,
+      "total": 18
+    },
+    {
+      "city": "Pune",
+      "coverage": 1.0,
+      "coverage_raw": 2.0,
+      "stations_found": 12,
+      "total": 6
+    }
+  ],
+  "gate": 0,
+  "observed": {
+    "cities": {
+      "Delhi": {
+        "coverage": 0.925,
+        "coverage_raw": 0.925,
+        "usable_stations": 37
+      },
+      "Mumbai": {
+        "coverage": 1.0,
+        "coverage_raw": 1.3888888888888888,
+        "usable_stations": 24
+      },
+      "Pune": {
+        "coverage": 1.0,
+        "coverage_raw": 2.0,
+        "usable_stations": 10
+      }
+    }
+  },
+  "passed": true,
+  "reasons": [],
+  "thresholds": {
+    "coverage_basis": "cpcb_registry_station_count",
+    "coverage_clip_max": 1.0,
+    "coverage_min": 0.7,
+    "usable_stations_per_city_min": 5,
+    "valid_days_per_station_min": 250
+  }
+}

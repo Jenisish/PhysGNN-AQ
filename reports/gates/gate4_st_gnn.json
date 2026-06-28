@@ -1,0 +1,44 @@
+{
+  "gate": 4,
+  "version": "v2_physgnn_aq_temporal",
+  "passed": true,
+  "beats_xgboost": false,
+  "threshold_baseline_r2": 0.6938,
+  "threshold_fallback_r2": 0.6,
+  "architecture": "sagex3+GRU(T=7)+quantile",
+  "best_alpha": 0.01,
+  "best_r2": 0.6264894008636475,
+  "best_rmse": 62.21170425415039,
+  "picp": 0.6892039258451472,
+  "mpiw": 118.0821533203125,
+  "ablations": {
+    "PhysGNN quantile alpha=0.01": {
+      "n": 1834,
+      "rmse": 62.21170425415039,
+      "mae": 45.21303176879883,
+      "r2": 0.6264894008636475,
+      "picp": 0.6892039258451472,
+      "mpiw": 118.0821533203125
+    },
+    "PhysGNN quantile alpha=0": {
+      "n": 1834,
+      "rmse": 81.80084228515625,
+      "mae": 56.42197799682617,
+      "r2": 0.3542352318763733,
+      "picp": 0.6155943293347873,
+      "mpiw": 100.57909393310547
+    },
+    "PhysGNN MSE": {
+      "n": 1834,
+      "rmse": 54.33472442626953,
+      "mae": 38.7081184387207,
+      "r2": 0.7150861024856567
+    },
+    "GRU-MLP (no graph)": {
+      "n": 1834,
+      "rmse": 63.04550552368164,
+      "mae": 45.81281661987305,
+      "r2": 0.6164102554321289
+    }
+  }
+}

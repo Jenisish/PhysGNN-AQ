@@ -1,0 +1,68 @@
+# PhysGNN-AQ — generated/cache/execution artifacts
+
+# Large / downloaded raw data
+/data/raw/ghsl/
+/data/raw/openmeteo/
+/data/raw/openaq/
+/data/raw/cpcb/
+/data/raw/*.parquet
+/data/raw/*.zip
+/data/raw/*.tif
+/data
+/data/processed/feature_matrix.parquet
+
+# Intermediate / generated data
+/data/interim/
+
+# Cache directories
+.cache/
+cache/
+
+# Jupyter checkpoints
+.ipynb_checkpoints/
+
+# Coverage / test caches
+/.pytest_cache/
+.coverage
+
+# Python artifacts
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+
+# Tool caches
+.mypy_cache/
+.ruff_cache/
+.tox/
+
+# Environments
+.venv/
+venv/
+env/
+.env
+
+# macOS
+.DS_Store
+
+# Generated reports (re-created by running notebooks)
+/reports/figures/
+/reports/logs/
+/reports/manuscript/
+/reports/tables/headline_results.csv
+/reports/tables/st_gnn_ablations.csv
+/reports/tables/st_gnn_ablations.json
+
+# Logs
+*.log
+
+# Diff / patch artifacts
+src_cleanup*.diff
+
+# General submission / audit reports
+SUBMISSION_REPORT.md
+about.md
+AGENTS.md
+PROJECT_SUMMARY.md
+chat.md

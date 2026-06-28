@@ -1,0 +1,7 @@
+{
+  "gate": "gate1",
+  "passed": true,
+  "aod_coverage": 1.0,
+  "threshold": 0.55,
+  "timestamp_utc": "2026-06-27T09:08:45.217735+00:00"
+}
