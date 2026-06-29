@@ -13,6 +13,7 @@ import logging
 import os
 import re
 import time
+import warnings
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -227,7 +228,9 @@ def _extract_mcd19a2_buffer(
 
     # Average across orbit overpasses (first dimension) for a daily value.
     if aod.ndim == 3:
-        aod = np.nanmean(aod, axis=0)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            aod = np.nanmean(aod, axis=0)
     if qa.ndim == 3:
         qa = qa[0]
 
