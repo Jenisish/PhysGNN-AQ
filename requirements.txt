@@ -32,3 +32,17 @@ pytest>=7.4.0,<8.0.0
 
 # Linting (optional but recommended)
 ruff>=0.1.0
+
+# Optional: OSM static features
+# osmnx>=1.6.0
+
+# Optional: VIIRS nightlight raster sampling
+# rasterio>=1.3.0
+
+# Optional: stronger tabular baselines
+# lightgbm>=4.0.0
+# catboost>=1.2.0
+
+# Optional: NASA LAADS MODIS MCD19A2 HDF ingestion
+# pyhdf>=0.11
+# pyproj>=3.0
