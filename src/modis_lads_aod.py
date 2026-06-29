@@ -28,6 +28,7 @@ LOGGER = logging.getLogger(__name__)
 _LADS = load_constants().get("ingestion", {}).get("lads_modis", {})
 _PRODUCT = str(_LADS.get("product", "MCD19A2"))
 _COLLECTION = str(_LADS.get("collection", "61"))
+_COLLECTION_PAD = _COLLECTION.zfill(3)
 _ARCHIVE_URL = str(
     _LADS.get(
         "archive_url",
@@ -76,3 +77,43 @@ def latlon_to_modis_tile(lat: float, lon: float) -> tuple[int, int]:
     h = max(0, min(35, h))
     v = max(0, min(17, v))
     return h, v
+
+
+def _list_lads_files(
+    year: int,
+    doy: int,
+    tile_h: int,
+    tile_v: int,
+    token: str | None = None,
+    max_retries: int = 3,
+) -> list[str]:
+    """List matching MCD19A2 HDF filenames for a tile and Julian day."""
+    url = f"{_ARCHIVE_URL}/{_COLLECTION}/{_PRODUCT}/{year}/{doy:03d}.json"
+    headers: dict[str, str] = {}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+
+    session = requests.Session()
+    for attempt in range(max_retries):
+        try:
+            response = session.get(url, headers=headers, timeout=60)
+            response.raise_for_status()
+            payload = response.json()
+            break
+        except requests.HTTPError as exc:
+            status = getattr(exc.response, "status_code", None)
+            if status in (429, 503, 502, 504) and attempt < max_retries - 1:
+                time.sleep(2**attempt)
+                continue
+            raise
+    else:
+        raise RuntimeError(f"Failed to list LAADS files after {max_retries} attempts")
+
+    pattern = re.compile(
+        rf"{_PRODUCT}\.A{year}{doy:03d}\.h{tile_h:02d}v{tile_v:02d}\.{_COLLECTION_PAD}\..*\.hdf"
+    )
+    return [
+        item["name"]
+        for item in payload.get("content", [])
+        if pattern.match(item.get("name", ""))
+    ]
