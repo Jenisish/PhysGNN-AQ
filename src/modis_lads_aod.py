@@ -97,6 +97,9 @@ def _list_lads_files(
     for attempt in range(max_retries):
         try:
             response = session.get(url, headers=headers, timeout=60)
+            if response.status_code in (429, 503, 502, 504) and attempt < max_retries - 1:
+                time.sleep(2**attempt)
+                continue
             response.raise_for_status()
             payload = response.json()
             break

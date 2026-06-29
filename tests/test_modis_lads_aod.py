@@ -8,6 +8,7 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 import pytest
+import requests
 
 from src.modis_lads_aod import (
     _download_lads_file,
@@ -126,3 +127,63 @@ def test_modis_aod_at_points_falls_back_to_openmeteo_without_token(monkeypatch):
 
     assert fallback_called["args"] is not None
     assert "aod_550_mean" in df.columns
+
+
+def test_list_lads_files_retries_transient_errors():
+    bad_response = requests.Response()
+    bad_response.status_code = 503
+    good_json = {
+        "content": [
+            {"name": "MCD19A2.A2024001.h24v06.061.2024001000000.hdf", "size": 1},
+        ]
+    }
+    good_response = requests.Response()
+    good_response.status_code = 200
+    good_response.json = lambda: good_json
+
+    for resp in [bad_response, good_response]:
+        resp.raise_for_status = lambda: None
+
+    with patch("src.modis_lads_aod.requests.Session.get", side_effect=[bad_response, good_response]) as mock_get:
+        files = _list_lads_files(2024, 1, 24, 6, token="t")
+
+    assert len(files) == 1
+    assert mock_get.call_count == 2
+
+
+def test_download_lads_file_uses_existing_cache(tmp_path):
+    filename = "MCD19A2.A2024001.h24v06.061.2024001000000.hdf"
+    dest = tmp_path / "MCD19A2" / "61" / "2024" / "001" / filename
+    dest.parent.mkdir(parents=True)
+    dest.write_text("cached")
+
+    with patch("src.modis_lads_aod.requests.get") as mock_get:
+        path = _download_lads_file(filename, 2024, 1, cache_dir=tmp_path)
+
+    assert path.read_text() == "cached"
+    mock_get.assert_not_called()
+
+
+def test_modis_aod_at_points_with_token_and_mocked_hdf(monkeypatch, tmp_path):
+    monkeypatch.setenv("LAADS_APP_TOKEN", "fake-token")
+
+    points = pd.DataFrame({"point_id": ["p1"], "lat": [0.0], "lon": [0.0]})
+
+    def fake_list(year, doy, h, v, token):
+        return ["MCD19A2.A2024001.h00v00.061.2024001000000.hdf"]
+
+    def fake_download(filename, year, doy, token, cache_dir=None):
+        return Path("fake.hdf")
+
+    def fake_extract(path, lat, lon, radius_m, qa_min=0):
+        return {"mean": 0.42, "std": 0.05, "count": 5, "valid_fraction": 0.8}
+
+    monkeypatch.setattr("src.modis_lads_aod._list_lads_files", fake_list)
+    monkeypatch.setattr("src.modis_lads_aod._download_lads_file", fake_download)
+    monkeypatch.setattr("src.modis_lads_aod._extract_mcd19a2_buffer", fake_extract)
+    monkeypatch.setattr("src.modis_lads_aod._import_pyhdf", lambda: (object, object))
+
+    df = modis_aod_at_points(points, "2024-01-01", "2024-01-01")
+    assert len(df) == 1
+    assert df["aod_550_mean"].iloc[0] == 0.42
+    assert df["aod_550_count"].iloc[0] == 5
