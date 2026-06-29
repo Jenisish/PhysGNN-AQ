@@ -14,6 +14,7 @@ from src.modis_lads_aod import (
     _extract_mcd19a2_buffer,
     _list_lads_files,
     latlon_to_modis_tile,
+    modis_aod_at_points,
 )
 
 
@@ -101,3 +102,27 @@ def test_extract_mcd19a2_buffer_computes_mean_std_count(monkeypatch):
     assert stats["count"] == 9
     np.testing.assert_allclose(stats["mean"], 0.5)
     np.testing.assert_allclose(stats["std"], 0.0)
+
+
+def test_modis_aod_at_points_falls_back_to_openmeteo_without_token(monkeypatch):
+    points = pd.DataFrame({"point_id": ["p1"], "lat": [28.65], "lon": [77.10]})
+    fallback_called = {"args": None}
+
+    def fake_daily_aod_at_points(pts, start, end, **kwargs):
+        fallback_called["args"] = (pts, start, end)
+        return pd.DataFrame({
+            "date_ist": [pd.to_datetime("2024-01-01").date()],
+            "aod_550_mean": [0.3],
+            "aod_550_count": [1],
+            "point_id": ["p1"],
+            "lat": [28.65],
+            "lon": [77.10],
+        })
+
+    monkeypatch.setattr(
+        "src.satellite_meteo.daily_aod_at_points", fake_daily_aod_at_points
+    )
+    df = modis_aod_at_points(points, "2024-01-01", "2024-01-01")
+
+    assert fallback_called["args"] is not None
+    assert "aod_550_mean" in df.columns

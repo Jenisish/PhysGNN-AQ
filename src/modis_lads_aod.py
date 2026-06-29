@@ -243,3 +243,91 @@ def _extract_mcd19a2_buffer(
     std = float(np.nanstd(values)) if count > 1 else np.nan
     valid_fraction = float(count / in_buffer.sum())
     return {"mean": mean, "std": std, "count": count, "valid_fraction": valid_fraction}
+
+
+def modis_aod_at_points(
+    points: pd.DataFrame,
+    start: str,
+    end: str,
+    buffer_m: int = _BUFFER_M,
+    fallback: bool = True,
+) -> pd.DataFrame:
+    """Return daily 3 km buffer AOD statistics for each point.
+
+    If ``LAADS_APP_TOKEN`` or ``pyhdf`` is unavailable and ``fallback`` is True,
+    delegates to the free Open-Meteo/CAMS AOD path.
+    """
+    token = _token()
+    if not token:
+        LOGGER.warning("LAADS_APP_TOKEN not set; falling back to Open-Meteo/CAMS AOD")
+        if fallback:
+            from src.satellite_meteo import daily_aod_at_points
+            return daily_aod_at_points(points, start, end)
+        raise RuntimeError("LAADS_APP_TOKEN is required when fallback=False")
+
+    try:
+        _import_pyhdf()
+    except ImportError as exc:
+        LOGGER.warning("pyhdf unavailable; falling back to Open-Meteo/CAMS AOD: %s", exc)
+        if fallback:
+            from src.satellite_meteo import daily_aod_at_points
+            return daily_aod_at_points(points, start, end)
+        raise
+
+    required = {"lat", "lon"}
+    missing = required - set(points.columns)
+    if missing:
+        raise ValueError(f"points DataFrame is missing required columns: {missing}")
+
+    pts = points.copy().reset_index(drop=True)
+    pts["h"], pts["v"] = zip(
+        *pts.apply(lambda r: latlon_to_modis_tile(r["lat"], r["lon"]), axis=1)
+    )
+
+    dates = pd.date_range(start, end, freq="D")
+    rows: list[dict[str, Any]] = []
+
+    for date in dates:
+        year = date.year
+        doy = date.dayofyear
+        for (h, v), grp in pts.groupby(["h", "v"]):
+            files = _list_lads_files(year, doy, h, v, token)
+            if not files:
+                for _, p in grp.iterrows():
+                    rows.append(_make_row(p, date, np.nan, np.nan, 0, 0.0))
+                continue
+            hdf_path = _download_lads_file(files[0], year, doy, token)
+            for _, p in grp.iterrows():
+                stats = _extract_mcd19a2_buffer(hdf_path, p["lat"], p["lon"], buffer_m)
+                rows.append(
+                    _make_row(
+                        p,
+                        date,
+                        stats["mean"],
+                        stats["std"],
+                        stats["count"],
+                        stats["valid_fraction"],
+                    )
+                )
+
+    return pd.DataFrame(rows)
+
+
+def _make_row(
+    p: pd.Series,
+    date: pd.Timestamp,
+    mean: float,
+    std: float,
+    count: int,
+    valid_fraction: float,
+) -> dict[str, Any]:
+    return {
+        "date_ist": date.date(),
+        "aod_550_mean": mean,
+        "aod_550_std": std,
+        "aod_550_count": count,
+        "aod_550_valid_fraction": valid_fraction,
+        "point_id": p.get("point_id", p.name),
+        "lat": float(p["lat"]),
+        "lon": float(p["lon"]),
+    }
