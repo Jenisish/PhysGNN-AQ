@@ -10,57 +10,159 @@ from src.constants import load_constants
 
 
 
+def _point_value(pred: torch.Tensor) -> torch.Tensor:
+    """Extract the point prediction used by physics terms.
+
+    Quantile outputs use q50 (column 1); Gaussian/other use column 0;
+    1-D inputs are returned unchanged.
+    """
+    if pred.dim() > 1:
+        if pred.shape[1] == 3:
+            return pred[:, 1]
+        return pred[:, 0]
+    return pred
+
+
+def _aod_consistency_loss(
+    pred_value: torch.Tensor,
+    aod: torch.Tensor,
+    rh: torch.Tensor,
+    blh: torch.Tensor,
+    mask: torch.Tensor,
+    eps: float = 1e-6,
+) -> torch.Tensor:
+    """Soft AOD-monotonicity / gradient-consistency loss on unlabeled nodes.
+
+    The relationship ``PM2.5 ~ AOD * (1/(1-RH/100))^0.6 / (BLH+100)`` is not a
+    universal physical law, but it encodes the expected qualitative behaviour:
+    higher aerosol optical depth, higher humidity (hygroscopic growth) and a
+    lower boundary-layer lid should be associated with higher surface PM2.5.
+    The loss compares the z-score of the model's point prediction with the
+    z-score of this physics-informed proxy.  Because the proxy is only a soft
+    constraint, the loss is applied to unlabeled nodes so it cannot circularly
+    reinforce the same information already present in the engineered feature.
+
+    RH is clipped at 99 % to avoid division by zero; BLH is clipped at 1 m.
+    Rows with NaN AOD/RH/BLH are excluded from the loss.
+    """
+    valid = (
+        mask
+        & torch.isfinite(aod)
+        & torch.isfinite(rh)
+        & torch.isfinite(blh)
+    )
+    if valid.sum() == 0:
+        return torch.tensor(0.0, device=pred_value.device)
+
+    pred_m = pred_value[valid]
+    aod_m = aod[valid]
+    rh_m = rh[valid]
+    blh_m = blh[valid]
+
+    # Soft physics proxy.  RH in %, BLH in m.
+    rh_frac = torch.clamp(rh_m / 100.0, max=0.99)
+    proxy = aod_m * (1.0 / (1.0 - rh_frac)) ** 0.6 / (torch.clamp(blh_m, min=1.0) + 100.0)
+
+    def _zscore(t: torch.Tensor) -> torch.Tensor:
+        return (t - t.mean()) / (t.std(unbiased=False) + eps)
+
+    return torch.nn.functional.mse_loss(_zscore(pred_m), _zscore(proxy))
+
+
+def _wind_direction_loss(
+    pred_value: torch.Tensor,
+    edge_index: torch.Tensor,
+    wind_align: torch.Tensor | None,
+) -> torch.Tensor:
+    """Wind-direction soft constraint.
+
+    Sign convention: ``wind_align`` for edge ``i -> j`` is the cosine of the
+    angle between the vector from ``i`` to ``j`` and the wind vector at the
+    target ``j``.  It is positive when wind at ``j`` blows from ``i`` toward
+    ``j`` (i.e. pollution from ``i`` is advected toward ``j``).  The loss
+    penalises cases where ``pred[j] < pred[i]`` while ``wind_align > 0``.
+
+    This is a soft monotonicity constraint on downwind concentration
+    gradients, not a full advection-diffusion PDE.
+    """
+    n_edges = edge_index.shape[1]
+    if n_edges == 0:
+        return torch.tensor(0.0, device=pred_value.device)
+
+    src, dst = edge_index[0], edge_index[1]
+    diff = pred_value[dst] - pred_value[src]
+    if wind_align is None:
+        return torch.tensor(0.0, device=pred_value.device)
+
+    penalty = torch.relu(-diff * wind_align)
+    return penalty.mean()
+
+
 def physics_loss(
     pred: torch.Tensor,
     edge_index: torch.Tensor,
     edge_weight: torch.Tensor | None = None,
     alpha_spatial: float = 1.0,
     alpha_temporal: float = 1.0,
+    alpha_aod: float = 0.0,
+    alpha_wind: float = 0.0,
     prev_pred: torch.Tensor | None = None,
+    aod: torch.Tensor | None = None,
+    rh: torch.Tensor | None = None,
+    blh: torch.Tensor | None = None,
+    train_mask: torch.Tensor | None = None,
+    unlabeled_mask: torch.Tensor | None = None,
+    wind_align: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, dict[str, float]]:
     """Compute physics-informed regularisation losses.
 
-    The implemented loss has two smoothness terms:
+    The loss has four terms:
 
     * Spatial smoothness: ``MSE(pred[src] - pred[dst])`` over graph edges,
       weighted by ``edge_weight`` when provided.
     * Temporal smoothness: ``MSE(pred[t] - pred[t-1])`` across consecutive
       daily snapshots.
+    * AOD consistency: z-score MSE between predictions and the RH/BLH-adjusted
+      AOD proxy, applied only to unlabeled (non-train) nodes.
+    * Wind direction: penalises concentration gradients that contradict wind
+      transport along directed edges.
 
     Parameters
     ----------
     pred:
-        Predictions of shape ``[n_nodes, ...]``.  For Gaussian outputs the
-        first channel (``pred[:, 0]``) is treated as the mean prediction.
+        Predictions of shape ``[n_nodes, ...]``.  For quantile outputs the
+        median channel (``pred[:, 1]``) is treated as the point prediction.
     edge_index:
         Edge index of shape ``[2, n_edges]``.
     edge_weight:
         Optional edge weights of shape ``[n_edges]``.  Defaults to uniform
         weights.
-    alpha_spatial:
-        Weight for the spatial smoothness term.
-    alpha_temporal:
-        Weight for the temporal smoothness term.
+    alpha_spatial, alpha_temporal, alpha_aod, alpha_wind:
+        Weights for the four loss terms.
     prev_pred:
-        Optional predictions from the previous daily snapshot.  Must have the
-        same node ordering as ``pred``.
+        Optional predictions from the previous daily snapshot.
+    aod, rh, blh:
+        AOD, relative humidity (%), and boundary-layer height values of shape
+        ``[n_nodes]``.  Required when ``alpha_aod > 0``.
+    train_mask:
+        Boolean mask of labeled training nodes.  The AOD-consistency loss is
+        computed on ``~train_mask`` by default, unless ``unlabeled_mask`` is
+        provided.
+    unlabeled_mask:
+        Explicit boolean mask for nodes where AOD-consistency applies.
+    wind_align:
+        Edge attribute of shape ``[n_edges]`` giving cosine wind alignment for
+        each directed edge.  Required when ``alpha_wind > 0``.
 
     Returns
     -------
     loss:
         Scalar regularisation loss.
     components:
-        Dictionary with ``spatial``, ``temporal`` and ``total`` values.
+        Dictionary with ``spatial``, ``temporal``, ``aod``, ``wind`` and
+        ``total`` values.
     """
-    if pred.dim() > 1:
-        if pred.shape[1] == 3:
-            # Quantile output [q05, q50, q95]: use q50 as point prediction.
-            pred_value = pred[:, 1]
-        else:
-            # Gaussian [mean, log_var] or other: use first column.
-            pred_value = pred[:, 0]
-    else:
-        pred_value = pred
+    pred_value = _point_value(pred)
 
     n_edges = edge_index.shape[1]
     device = pred.device
@@ -76,16 +178,36 @@ def physics_loss(
 
     temporal = torch.tensor(0.0, device=device)
     if prev_pred is not None:
-        if prev_pred.dim() > 1:
-            prev_value = prev_pred[:, 0]
-        else:
-            prev_value = prev_pred
+        prev_value = _point_value(prev_pred)
         temporal = ((pred_value - prev_value) ** 2).mean()
 
-    total = alpha_spatial * spatial + alpha_temporal * temporal
+    aod_loss = torch.tensor(0.0, device=device)
+    if alpha_aod > 0.0:
+        if aod is None or rh is None or blh is None:
+            raise ValueError("aod, rh and blh are required when alpha_aod > 0")
+        if unlabeled_mask is None:
+            if train_mask is None:
+                raise ValueError(
+                    "train_mask or unlabeled_mask is required when alpha_aod > 0"
+                )
+            unlabeled_mask = ~train_mask
+        aod_loss = _aod_consistency_loss(pred_value, aod, rh, blh, unlabeled_mask)
+
+    wind_loss = torch.tensor(0.0, device=device)
+    if alpha_wind > 0.0:
+        wind_loss = _wind_direction_loss(pred_value, edge_index, wind_align)
+
+    total = (
+        alpha_spatial * spatial
+        + alpha_temporal * temporal
+        + alpha_aod * aod_loss
+        + alpha_wind * wind_loss
+    )
     components = {
         "spatial": float(spatial.item()),
         "temporal": float(temporal.item()),
+        "aod": float(aod_loss.item()),
+        "wind": float(wind_loss.item()),
         "total": float(total.item()),
     }
     return total, components
@@ -272,24 +394,30 @@ def train_epoch(
     physics_alpha: float | None = None,
     alpha_spatial: float | None = None,
     alpha_temporal: float | None = None,
+    alpha_aod: float | None = None,
+    alpha_wind: float | None = None,
     prev_pred_callback: object | None = None,
 ) -> dict[str, float]:
     """Run one training epoch.
 
     Loss is computed only on nodes where ``data.train_mask`` is ``True`` and
     the target is observed.  Physics regularisation is applied across all nodes
-    when ``physics_alpha > 0``.
+    when the corresponding alpha is positive.  AOD-consistency is restricted to
+    non-train nodes to avoid circularity.
     """
-    if physics_alpha is None or alpha_spatial is None or alpha_temporal is None:
-        cfg = load_constants(
-            Path(__file__).resolve().parent.parent / "configs" / "frozen_constants.yaml"
-        )
-        if physics_alpha is None:
-            physics_alpha = float(cfg["st_gnn"]["physics_alpha"])
-        if alpha_spatial is None:
-            alpha_spatial = float(cfg["losses"]["physics"]["alpha_spatial"])
-        if alpha_temporal is None:
-            alpha_temporal = float(cfg["losses"]["physics"]["alpha_temporal"])
+    cfg = load_constants(
+        Path(__file__).resolve().parent.parent / "configs" / "frozen_constants.yaml"
+    )
+    if physics_alpha is None:
+        physics_alpha = float(cfg["st_gnn"]["physics_alpha"])
+    if alpha_spatial is None:
+        alpha_spatial = float(cfg["losses"]["physics"]["alpha_spatial"])
+    if alpha_temporal is None:
+        alpha_temporal = float(cfg["losses"]["physics"]["alpha_temporal"])
+    if alpha_aod is None:
+        alpha_aod = float(cfg["losses"]["physics"].get("alpha_aod", 0.0))
+    if alpha_wind is None:
+        alpha_wind = float(cfg["losses"]["physics"].get("alpha_wind", 0.0))
 
     model.train()
     total_loss = 0.0
@@ -314,16 +442,24 @@ def train_epoch(
             supervised = torch.nn.functional.mse_loss(out[valid].view(-1), data.y[valid])
 
         physics = torch.tensor(0.0, device=device)
-        if physics_alpha > 0.0:
+        if physics_alpha > 0.0 or alpha_aod > 0.0 or alpha_wind > 0.0:
             prev = prev_pred_callback(data) if prev_pred_callback is not None else None
-            physics, _ = physics_loss(
-                out,
-                data.edge_index,
-                data.edge_weight,
-                alpha_spatial=alpha_spatial,
-                alpha_temporal=alpha_temporal,
-                prev_pred=prev,
-            )
+            physics_kwargs: dict[str, Any] = {
+                "alpha_spatial": alpha_spatial,
+                "alpha_temporal": alpha_temporal,
+                "alpha_aod": alpha_aod,
+                "alpha_wind": alpha_wind,
+                "prev_pred": prev,
+                "train_mask": getattr(data, "train_mask", None),
+            }
+            if alpha_aod > 0.0:
+                for col in ("aod", "rh", "blh"):
+                    if hasattr(data, col):
+                        physics_kwargs[col] = getattr(data, col)
+            if alpha_wind > 0.0 and hasattr(data, "wind_align"):
+                physics_kwargs["wind_align"] = data.wind_align
+
+            physics, _ = physics_loss(out, data.edge_index, data.edge_weight, **physics_kwargs)
 
         loss = supervised + physics_alpha * physics
         loss.backward()

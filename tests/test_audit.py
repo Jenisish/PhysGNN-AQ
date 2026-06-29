@@ -8,6 +8,7 @@ import pytest
 from src.gates import (
     assert_registry_totals_positive,
     gate0_check,
+    gate1_check,
     join_location_coords,
     openaq_coverage,
     usable_station_mask,
@@ -35,6 +36,9 @@ def constants(cities=None):
             "coverage_min": 0.70,
             "coverage_basis": "cpcb_registry_station_count",
             "usable_stations_per_city_min": 5,
+        },
+        "gate1": {
+            "aod_valid_min": 0.55,
         },
     }
 
@@ -229,3 +233,49 @@ def test_registry_totals_positive_raises_on_zero_totals():
     registry = pd.DataFrame({"city": ["Delhi"], "total": [0]})
     with pytest.raises(ValueError):
         assert_registry_totals_positive(registry)
+
+
+def test_gate0_warns_when_coverage_raw_exceeds_one():
+    table1 = pd.DataFrame(
+        {
+            "city": ["Delhi"] * 5,
+            "location_id": [f"d{i}" for i in range(5)],
+            "sensor_id": [f"s{i}" for i in range(5)],
+            "usable": [True] * 5,
+        }
+    )
+    coverage = pd.DataFrame(
+        {
+            "city": ["Delhi"],
+            "coverage": [1.0],
+            "coverage_raw": [1.25],
+            "total": [4],
+        }
+    )
+    result = gate0_check(table1, coverage, constants(["Delhi"]))
+    assert result["passed"] is True
+    assert any("1.250" in w for w in result["warnings"])
+
+
+def test_gate1_passes_when_aod_coverage_is_high():
+    daily = pd.DataFrame(
+        {
+            "city": ["Delhi"] * 100,
+            "aod_550_mean": [0.5] * 95 + [None] * 5,
+        }
+    )
+    result = gate1_check(daily, constants(["Delhi"]))
+    assert result["passed"] is True
+    assert result["observed"]["cities"]["Delhi"]["aod_valid_fraction"] == 0.95
+
+
+def test_gate1_fails_when_aod_coverage_is_low():
+    daily = pd.DataFrame(
+        {
+            "city": ["Delhi"] * 100,
+            "aod_missing": [True] * 60 + [False] * 40,
+        }
+    )
+    result = gate1_check(daily, constants(["Delhi"]))
+    assert result["passed"] is False
+    assert any("Delhi" in reason for reason in result["reasons"])

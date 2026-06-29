@@ -2,12 +2,13 @@ from __future__ import annotations
 import time
 from collections.abc import Iterable
 from typing import Any
+import numpy as np
 import pandas as pd
 import requests
 from src.constants import INGESTION_OPENAQ_MAX_PAGES
 import re
 from pathlib import Path
-from src.utils import add_local_date, hourly_to_valid_daily
+from src.utils import add_local_date, hourly_to_valid_daily, haversine_distance
 from src.constants import LABEL_DAILY_VALID_MIN_HOURS
 
 """OpenAQ v3 ingestion helpers.
@@ -440,6 +441,106 @@ def read_cpcb_csv(
     return hourly
 
 
+def apply_pm25_qc(
+    hourly: pd.DataFrame,
+    pm25_col: str = "pm25",
+    bounds: tuple[float, float] | None = None,
+    flatline_n: int = 6,
+) -> pd.DataFrame:
+    """Apply hourly PM2.5 quality control.
+
+    1. Drop values outside ``bounds`` (default [2, 1000] µg/m³).
+    2. Flag flatline runs of ``flatline_n`` or more identical values.
+    3. Flag drift as any day-to-day median change exceeding 3× the 30-day
+       rolling median absolute deviation.
+
+    Returns the DataFrame with added boolean columns ``pm25_qc_bound``,
+    ``pm25_qc_flatline``, ``pm25_qc_drift`` and a final ``pm25_valid`` flag.
+    """
+    from src.constants import load_constants
+
+    cfg = load_constants()
+    if bounds is None:
+        bounds = tuple(cfg["label"]["pm25_bounds"])
+    lower, upper = bounds
+
+    df = hourly.copy()
+    df["pm25_qc_bound"] = (df[pm25_col] >= lower) & (df[pm25_col] <= upper)
+
+    # Flatline: N consecutive identical readings.
+    df["pm25_qc_flatline"] = False
+    if not df.empty:
+        repeats = (
+            df[pm25_col]
+            .groupby((df[pm25_col] != df[pm25_col].shift(1)).cumsum())
+            .transform("size")
+        )
+        df["pm25_qc_flatline"] = (repeats >= flatline_n) & df[pm25_col].notna()
+
+    # Drift: daily median outside rolling MAD bounds.
+    df["date_ist"] = pd.to_datetime(df["date_ist"]) if "date_ist" in df.columns else pd.NaT
+    df["_day"] = pd.to_datetime(df["datetime_utc"]).dt.date
+    daily_median = df.groupby("_day")[pm25_col].median()
+    rolling_median = daily_median.rolling(window=30, min_periods=7).median()
+    rolling_mad = daily_median.rolling(window=30, min_periods=7).apply(
+        lambda s: np.median(np.abs(s - np.median(s))), raw=True
+    )
+    lower_drift = rolling_median - 3 * rolling_mad
+    upper_drift = rolling_median + 3 * rolling_mad
+    drift_days = daily_median.index[
+        (daily_median < lower_drift) | (daily_median > upper_drift)
+    ]
+    df["pm25_qc_drift"] = df["_day"].isin(drift_days)
+    df = df.drop(columns=["_day"])
+
+    df["pm25_valid"] = (
+        df["pm25_qc_bound"] & (~df["pm25_qc_flatline"]) & (~df["pm25_qc_drift"])
+    )
+    return df
+
+
+def detect_relocations(
+    hourly: pd.DataFrame,
+    station_col: str = "station_name",
+    jump_km: float | None = None,
+) -> pd.DataFrame:
+    """Split a station into new IDs when coordinates jump by more than ``jump_km``.
+
+    Returns ``hourly`` with a ``station_name`` column where relocated segments
+    are suffixed ``_v2``, ``_v3``, etc.
+    """
+    from src.constants import load_constants
+
+    cfg = load_constants()
+    if jump_km is None:
+        jump_km = float(cfg["infra"]["relocation_jump_km"])
+
+    if hourly.empty or "lat" not in hourly.columns or "lon" not in hourly.columns:
+        return hourly
+
+    df = hourly.sort_values("datetime_utc").copy()
+    df["_segment"] = 0
+    prev_lat = df["lat"].iloc[0]
+    prev_lon = df["lon"].iloc[0]
+    segment = 0
+    for i in range(1, len(df)):
+        lat, lon = df["lat"].iloc[i], df["lon"].iloc[i]
+        if pd.notna(lat) and pd.notna(lon) and pd.notna(prev_lat) and pd.notna(prev_lon):
+            dist = haversine_distance(prev_lat, prev_lon, lat, lon)
+            if dist > jump_km:
+                segment += 1
+        df.iloc[i, df.columns.get_loc("_segment")] = segment
+        if pd.notna(lat) and pd.notna(lon):
+            prev_lat, prev_lon = lat, lon
+
+    base_name = str(df[station_col].iloc[0])
+    df[station_col] = df.apply(
+        lambda r: f"{base_name}_v{r['_segment'] + 1}" if r["_segment"] > 0 else base_name,
+        axis=1,
+    )
+    return df.drop(columns=["_segment"])
+
+
 def station_csv_to_daily(
     path: Path,
     station_name: str,
@@ -449,6 +550,8 @@ def station_csv_to_daily(
     timestamp_col: str = "Timestamp",
     pm25_col: str = "PM2.5 (µg/m³)",
     min_hours: int = LABEL_DAILY_VALID_MIN_HOURS,
+    apply_qc: bool = True,
+    detect_relocation: bool = True,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Return (hourly, daily) DataFrames for one station CSV."""
     hourly = read_cpcb_csv(path, timestamp_col=timestamp_col, pm25_col=pm25_col)
@@ -462,6 +565,16 @@ def station_csv_to_daily(
         hourly["location_name"] = coords.get("station_name", station_name)
 
     hourly = add_local_date(hourly, datetime_col="datetime_utc", date_col="date_ist")
+
+    if detect_relocation and coords:
+        hourly = detect_relocations(hourly)
+
+    if apply_qc:
+        hourly = apply_pm25_qc(hourly)
+        # Replace invalid PM2.5 with NaN before daily aggregation.
+        invalid = ~hourly["pm25_valid"]
+        hourly.loc[invalid, "pm25"] = np.nan
+
     daily = hourly_to_valid_daily(hourly, min_hours=min_hours, value_col="pm25", date_col="date_ist")
     return hourly, daily
 

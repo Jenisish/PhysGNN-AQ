@@ -112,6 +112,15 @@ def engineer_features(df: pd.DataFrame) -> pd.DataFrame:
     df["tp_x_rh"] = df["tp_sum"] * df["rh_mean"]
     df["blh_x_ws"] = df["blh_mean"] * df["ws10_mean"]
 
+    # Core physics feature: AOD corrected for hygroscopic growth and BL dilution.
+    # aod_rh_pbl_adj = aod * (1/(1 - RH/100))^0.6 / (BLH + 100)
+    rh_fraction = df["rh_mean"].clip(upper=99.0) / 100.0
+    df["aod_rh_pbl_adj"] = (
+        df["aod_550_mean"]
+        * (1.0 / (1.0 - rh_fraction)) ** 0.6
+        / (df["blh_mean"].clip(lower=1.0) + 100.0)
+    )
+
     # Fourier temporal terms
     df["month_sin"] = np.sin(2 * np.pi * df["month"] / 12)
     df["month_cos"] = np.cos(2 * np.pi * df["month"] / 12)

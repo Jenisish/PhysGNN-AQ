@@ -48,15 +48,39 @@ def add_temporal_features(
         season_map = load_constants()["features"]["season_map"]
     df["season"] = df["month"].map(season_map)
 
-    # Lag and rolling PM2.5 per station
+    # Lag and rolling PM2.5 per station.
+    cfg = load_constants()["features"]
+    lag_periods = cfg.get("lag_periods", [1])
+    lag_cols = cfg.get("lag_cols", [])
     df = df.sort_values(["city", "station_name", "date_ist"])
-    df["pm25_lag1"] = df.groupby(["city", "station_name"])["pm25"].shift(1)
-    df["pm25_lag2"] = df.groupby(["city", "station_name"])["pm25"].shift(2)
-    df["pm25_lag3"] = df.groupby(["city", "station_name"])["pm25"].shift(3)
+    for lag in lag_periods:
+        df[f"pm25_lag{lag}"] = df.groupby(["city", "station_name"])["pm25"].shift(lag)
     df["pm25_roll7_mean"] = (
         df.groupby(["city", "station_name"])["pm25"]
         .transform(lambda s: s.shift(1).rolling(7, min_periods=1).mean())
     )
+    # Feature-only lags for selected meteorology columns.
+    for col in lag_cols:
+        if col in df.columns:
+            df[f"{col}_lag1"] = df.groupby(["city", "station_name"])[col].shift(1)
+    return df
+
+
+def mask_pm25_lags_for_held_out_nodes(
+    df: pd.DataFrame,
+    split_col: str = "split",
+    train_value: str = "train",
+) -> pd.DataFrame:
+    """Set PM2.5-derived lag/roll columns to NaN for non-train rows.
+
+    For true unmonitored-location estimation, held-out stations must not
+    provide their own historical PM2.5 to the model.  This function is called
+    after CV splits are assigned.
+    """
+    df = df.copy()
+    pm25_derived = [c for c in df.columns if c.startswith(("pm25_lag", "pm25_roll"))]
+    held_out = df[split_col].astype(str) != train_value
+    df.loc[held_out, pm25_derived] = np.nan
     return df
 
 
@@ -64,8 +88,8 @@ def impute_aod(
     df: pd.DataFrame,
     aod_col: str = "aod_550_mean",
     train_mask: pd.Series | None = None,
-    spatial_k: int = 3,
-    temporal_window: int = 3,
+    spatial_k: int | None = None,
+    temporal_window: int | None = None,
 ) -> pd.DataFrame:
     """Impute missing AOD using only train-fold stations.
 
@@ -78,6 +102,15 @@ def impute_aod(
     3. If still missing, city-month median from train rows.
     4. Final fallback: global train median.
 
+    Parameters
+    ----------
+    train_mask:
+        Required boolean Series aligned with ``df``. Only rows where this is
+        ``True`` may contribute AOD values or neighbour statistics. Passing
+        ``None`` raises to prevent silent leakage.
+    spatial_k, temporal_window:
+        Defaults are read from ``frozen_constants.yaml``.
+
     Returns
     -------
     DataFrame with the imputed ``aod_col`` and a boolean flag column
@@ -87,11 +120,20 @@ def impute_aod(
     if "lat" not in df.columns or "lon" not in df.columns:
         raise ValueError("impute_aod requires lat and lon columns")
 
-    flag_col = f"{aod_col}_imputed"
-    df[flag_col] = df[aod_col].isna()
+    cfg = load_constants()
+    if spatial_k is None:
+        spatial_k = int(cfg["imputation"]["spatial_knn_k"])
+    if temporal_window is None:
+        temporal_window = int(cfg["imputation"]["temporal_window_days"])
 
     if train_mask is None:
-        train_mask = pd.Series(True, index=df.index)
+        raise ValueError(
+            "train_mask is required for fold-aware AOD imputation; "
+            "passing None would leak held-out stations into the neighbour set."
+        )
+
+    flag_col = f"{aod_col}_imputed"
+    df[flag_col] = df[aod_col].isna()
 
     df["_date"] = pd.to_datetime(df["date_ist"])
     df["_month"] = df["_date"].dt.to_period("M")
@@ -222,6 +264,22 @@ def merge_features(
         on=["city", "station_name", "date_ist"],
         how="left",
     )
+    # Flag originally missing AOD before any imputation.
+    df["aod_missing"] = df["aod_550_mean"].isna()
+
+    # Soft physics proxy feature: AOD corrected for hygroscopic growth and
+    # boundary-layer dilution.  This is an empirical proxy, not a physical law;
+    # it captures the expected qualitative relationship that higher AOD, higher
+    # RH and a lower BLH are associated with higher surface PM2.5.
+    # aod_rh_pbl_adj = aod * (1/(1 - RH/100))^0.6 / (BLH + 100)
+    # RH is clipped at 99 %; BLH is clipped at 1 m to avoid division by zero.
+    rh_fraction = df["rh_mean"].clip(upper=99.0) / 100.0
+    df["aod_rh_pbl_adj"] = (
+        df["aod_550_mean"]
+        * (1.0 / (1.0 - rh_fraction)) ** 0.6
+        / (df["blh_mean"].clip(lower=1.0) + 100.0)
+    )
+
     # Keep lat/lon from static so leakage-safe spatial imputation can use them.
     static_cols = [c for c in static.columns if c not in ["city", "station_name"]]
     df = df.merge(
@@ -344,6 +402,145 @@ def add_cv_columns(
         embargo_weeks=embargo_weeks,
     )
     return df
+
+
+def assign_station_split(
+    df: pd.DataFrame,
+    test_fold: int,
+    calibration_fold: int | None = None,
+    station_fold_col: str = "station_fold",
+    station_col: str = "station_name",
+) -> pd.DataFrame:
+    """Assign each station to exactly one of train / calibration / test.
+
+    The assignment is based on ``station_fold``.  All rows belonging to a
+    station receive the same station-level split.  When ``calibration_fold``
+    is ``None``, no calibration split is produced.
+    """
+    df = df.copy()
+    station_to_fold = df[[station_col, station_fold_col]].drop_duplicates()
+    station_to_fold["station_split"] = "train"
+    station_to_fold.loc[
+        station_to_fold[station_fold_col] == test_fold, "station_split"
+    ] = "test"
+    if calibration_fold is not None:
+        station_to_fold.loc[
+            station_to_fold[station_fold_col] == calibration_fold, "station_split"
+        ] = "calibration"
+    return df.merge(station_to_fold[[station_col, "station_split"]], on=station_col, how="left")
+
+
+def mark_test_blocks_multiple(
+    df: pd.DataFrame,
+    test_block_weeks: int = _TEST_BLOCK_WEEKS,
+    embargo_weeks: int = _EMBARGO_WEEKS,
+    date_col: str = "date_ist",
+    station_col: str = "station_name",
+) -> pd.DataFrame:
+    """Create multiple 4-week test blocks per station with two-sided embargo.
+
+    The first block starts ``embargo_weeks`` after the first observation; each
+    subsequent block starts after the previous block plus its trailing embargo.
+    This produces several non-overlapping test windows instead of a single
+    end-of-series hold-out.
+    """
+    df = df.copy()
+    df[date_col] = pd.to_datetime(df[date_col])
+    original_columns = df.columns.tolist()
+    df["split"] = "train"
+
+    block_delta = pd.Timedelta(weeks=test_block_weeks)
+    embargo_delta = pd.Timedelta(weeks=embargo_weeks)
+
+    def _mark_station(group: pd.DataFrame, name: str) -> pd.DataFrame:
+        group = group.copy()
+        group[station_col] = name
+        sorted_group = group.sort_values(date_col)
+        min_date = sorted_group[date_col].min()
+        max_date = sorted_group[date_col].max()
+
+        current = min_date + embargo_delta
+        while current + block_delta <= max_date + pd.Timedelta(days=1):
+            test_start = current
+            test_end = current + block_delta
+            embargo_start = test_start - embargo_delta
+            embargo_end = test_end + embargo_delta
+
+            test_mask = (sorted_group[date_col] >= test_start) & (
+                sorted_group[date_col] < test_end
+            )
+            # Only mark embargo where not already test.
+            embargo_mask = (
+                (sorted_group[date_col] >= embargo_start)
+                & (sorted_group[date_col] < embargo_end)
+                & (~test_mask)
+            )
+
+            sorted_group.loc[test_mask, "split"] = "test"
+            # Do not overwrite test rows with embargo.
+            sorted_group.loc[embargo_mask, "split"] = "embargo"
+            current = embargo_end
+
+        return sorted_group.sort_index()
+
+    for name, group in df.groupby(station_col, sort=False):
+        marked = _mark_station(group, name)
+        df.loc[group.index, marked.columns] = marked
+
+    new_cols = [c for c in df.columns if c not in original_columns]
+    df = df[original_columns + new_cols]
+    df[date_col] = df[date_col].dt.date
+    return df
+
+
+def build_nested_cv_split(
+    df: pd.DataFrame,
+    n_folds: int,
+    test_fold: int,
+    calibration_fold: int | None = None,
+    seed: int = _STATION_FOLD_SEED,
+    test_block_weeks: int = _TEST_BLOCK_WEEKS,
+    embargo_weeks: int = _EMBARGO_WEEKS,
+    date_col: str = "date_ist",
+    station_col: str = "station_name",
+) -> pd.DataFrame:
+    """Build one outer fold of nested leave-station-out × time-block CV.
+
+    The result contains a ``split`` column with values ``train``,
+    ``calibration`` (if requested), ``test`` and ``embargo``.  Stations in
+    ``test_fold`` become the held-out test stations; stations in
+    ``calibration_fold`` become the held-out calibration stations; all other
+    stations are train.  Time blocks and embargoes are applied per station.
+
+    Returns
+    -------
+    DataFrame with added ``station_fold`` and ``split`` columns.
+    """
+    df = hash_station_fold(df, n_folds=n_folds, seed=seed)
+    df = assign_station_split(
+        df,
+        test_fold=test_fold,
+        calibration_fold=calibration_fold,
+        station_col=station_col,
+    )
+    df = mark_test_blocks_multiple(
+        df,
+        test_block_weeks=test_block_weeks,
+        embargo_weeks=embargo_weeks,
+        date_col=date_col,
+        station_col=station_col,
+    )
+
+    # Combine station-level split with temporal split.  Embargo rows stay
+    # embargo regardless of station assignment.
+    def _combine(row: pd.Series) -> str:
+        if row["split"] == "embargo":
+            return "embargo"
+        return row["station_split"]
+
+    df["split"] = df.apply(_combine, axis=1)
+    df = mask_pm25_lags_for_held_out_nodes(df, split_col="split")
+    return df.drop(columns=["station_split"])
 
 
 

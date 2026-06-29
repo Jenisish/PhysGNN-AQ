@@ -176,9 +176,13 @@ class PhysGNNAQ(nn.Module):
                 )
                 out = conv(h, edge_index, edge_attr=edge_attr)
             else:
-                # SAGEConv does not use edge_weight natively; we pre-weight
-                # via edge_attr when available.
-                out = conv(h, edge_index)
+                # SAGEConv accepts edge_weight in recent PyG versions; older
+                # versions raise TypeError.  Try weighted, fall back to unweighted
+                # so the model remains portable across PyG versions.
+                try:
+                    out = conv(h, edge_index, edge_weight=edge_weight)
+                except TypeError:
+                    out = conv(h, edge_index)
             out = bn(out)
             out = torch.relu(out)
             out = h + out  # residual

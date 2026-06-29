@@ -190,6 +190,16 @@ def gate0_check(
                 f"{city}: coverage {city_coverage:.3f} < {coverage_min:.3f}"
             )
 
+    # Non-fatal warning when raw coverage exceeds 1.0 (stale registry totals).
+    warnings: list[str] = []
+    for city in cities:
+        city_coverage_raw = float(coverage_raw_by_city.get(city, 0.0))
+        if city_coverage_raw > 1.0:
+            warnings.append(
+                f"{city}: raw coverage {city_coverage_raw:.3f} > 1.0; "
+                "registry total may be stale and was clipped for the gate decision."
+            )
+
     return {
         "gate": 0,
         "passed": len(reasons) == 0,
@@ -202,5 +212,58 @@ def gate0_check(
         },
         "observed": observed,
         "coverage": coverage.to_dict(orient="records"),
+        "warnings": warnings,
+        "reasons": reasons,
+    }
+
+
+def gate1_check(
+    daily: pd.DataFrame,
+    constants: dict[str, Any],
+    aod_col: str = "aod_550_mean",
+) -> dict[str, Any]:
+    """Gate 1: is satellite AOD usable after gap-fill?
+
+    Coverage is computed as ``1 - mean(aod_missing)`` per city and overall.
+    The gate passes if every study city and the overall mean are above the
+    configured threshold.
+    """
+    cities = constants["study"]["cities"]
+    aod_valid_min = constants["gate1"]["aod_valid_min"]
+
+    if "aod_missing" not in daily.columns:
+        if aod_col in daily.columns:
+            daily = daily.copy()
+            daily["aod_missing"] = daily[aod_col].isna()
+        else:
+            raise ValueError(f"daily must contain '{aod_col}' or 'aod_missing'")
+
+    reasons: list[str] = []
+    observed: dict[str, Any] = {"cities": {}}
+
+    overall_coverage = float(1.0 - daily["aod_missing"].mean())
+    observed["overall"] = {"aod_valid_fraction": overall_coverage}
+    if overall_coverage < aod_valid_min:
+        reasons.append(
+            f"overall AOD valid fraction {overall_coverage:.3f} < {aod_valid_min:.3f}"
+        )
+
+    for city in cities:
+        city_df = daily[daily["city"] == city]
+        if city_df.empty:
+            coverage = 0.0
+        else:
+            coverage = float(1.0 - city_df["aod_missing"].mean())
+        observed["cities"][city] = {"aod_valid_fraction": coverage}
+        if coverage < aod_valid_min:
+            reasons.append(
+                f"{city}: AOD valid fraction {coverage:.3f} < {aod_valid_min:.3f}"
+            )
+
+    return {
+        "gate": 1,
+        "passed": len(reasons) == 0,
+        "thresholds": {"aod_valid_min": aod_valid_min},
+        "observed": observed,
         "reasons": reasons,
     }

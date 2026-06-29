@@ -7,6 +7,8 @@ import pandas as pd
 from src.ingestion_cpcb_openaq import (
     _convert_to_ugm3,
     _parse_found,
+    apply_pm25_qc,
+    detect_relocations,
     fetch_openaq_locations,
     fetch_pm25,
 )
@@ -160,3 +162,40 @@ def test_pagination_continues_when_found_is_greater_than_string(monkeypatch):
     results = list(_iter_pages("https://api.openaq.org/v3/locations", {}, {}, 100))
     assert len(results) == 250
     assert calls == [1, 2, 3]
+
+
+def test_apply_pm25_qc_flags_out_of_bounds():
+    hourly = pd.DataFrame(
+        {
+            "datetime_utc": pd.date_range("2024-01-01T00:00", periods=3, freq="h", tz="UTC"),
+            "date_ist": [pd.to_datetime("2024-01-01").date()] * 3,
+            "pm25": [50.0, 1500.0, -5.0],
+        }
+    )
+    out = apply_pm25_qc(hourly, bounds=(2.0, 1000.0))
+    assert out["pm25_valid"].tolist() == [True, False, False]
+
+
+def test_apply_pm25_qc_flags_flatline():
+    hourly = pd.DataFrame(
+        {
+            "datetime_utc": pd.date_range("2024-01-01T00:00", periods=8, freq="h", tz="UTC"),
+            "date_ist": [pd.to_datetime("2024-01-01").date()] * 8,
+            "pm25": [50.0] * 8,
+        }
+    )
+    out = apply_pm25_qc(hourly, flatline_n=6)
+    assert out["pm25_qc_flatline"].any()
+
+
+def test_detect_relocations_splits_station_on_jump():
+    hourly = pd.DataFrame(
+        {
+            "datetime_utc": pd.date_range("2024-01-01T00:00", periods=4, freq="h", tz="UTC"),
+            "station_name": ["S1"] * 4,
+            "lat": [28.6, 28.6, 29.0, 29.0],
+            "lon": [77.2, 77.2, 77.2, 77.2],
+        }
+    )
+    out = detect_relocations(hourly, jump_km=30.0)
+    assert set(out["station_name"]) == {"S1", "S1_v2"}

@@ -121,6 +121,8 @@ def test_physics_loss_temporal_callback_lifecycle():
     prev_q = torch.rand(data.num_nodes, 3)
     loss4, comp4 = physics_loss(pred_q, data.edge_index, data.edge_weight, prev_pred=prev_q)
     assert comp4["temporal"] > 0.0
+    explicit_temporal = ((pred_q[:, 1] - prev_q[:, 1]) ** 2).mean().item()
+    assert comp4["temporal"] == pytest.approx(explicit_temporal, rel=1e-5)
 
     # Phase 5: zero alpha_temporal should suppress temporal even with prev_pred
     loss5, comp5 = physics_loss(pred, data.edge_index, data.edge_weight, prev_pred=prev, alpha_temporal=0.0)
@@ -136,6 +138,61 @@ def test_physics_loss_temporal_callback_lifecycle():
     loss7, comp7 = physics_loss(pred, empty_edge, None, prev_pred=prev)
     assert comp7["spatial"] == 0.0
     assert comp7["temporal"] > 0.0
+
+
+def test_physics_loss_aod_consistency_on_unlabeled_nodes():
+    """AOD-consistency loss is computed on unlabeled nodes and excludes train nodes."""
+    n_nodes = 5
+    edge_index = torch.tensor([[0, 1, 2, 3], [1, 2, 3, 4]], dtype=torch.long)
+    pred = torch.rand(n_nodes, 3, requires_grad=True)
+    aod = torch.rand(n_nodes)
+    rh = torch.rand(n_nodes) * 100
+    blh = torch.rand(n_nodes) * 500
+    train_mask = torch.tensor([True, True, False, False, False])
+
+    loss, comp = physics_loss(
+        pred,
+        edge_index,
+        alpha_spatial=0.0,
+        alpha_temporal=0.0,
+        alpha_aod=1.0,
+        aod=aod,
+        rh=rh,
+        blh=blh,
+        train_mask=train_mask,
+    )
+    assert comp["aod"] >= 0.0
+    loss.backward()
+    # Gradients through train nodes must be zero because the AOD loss is masked.
+    assert pred.grad is not None
+    assert torch.allclose(pred.grad[train_mask], torch.zeros_like(pred.grad[train_mask]))
+
+
+def test_physics_loss_aod_consistency_requires_inputs():
+    """AOD-consistency raises if required tensors are missing."""
+    n_nodes = 4
+    edge_index = torch.tensor([[0, 1], [1, 2]], dtype=torch.long)
+    pred = torch.rand(n_nodes, 3)
+    train_mask = torch.tensor([True, False, False, False])
+
+    with pytest.raises(ValueError):
+        physics_loss(pred, edge_index, alpha_aod=1.0, train_mask=train_mask)
+
+
+def test_physics_loss_wind_direction():
+    """Wind-direction loss penalises gradients that contradict wind alignment."""
+    n_nodes = 3
+    # Edge 0 -> 2 with strong wind alignment (wind at 2 blows from 0).
+    edge_index = torch.tensor([[0], [2]], dtype=torch.long)
+    pred = torch.tensor([[1.0, 5.0, 9.0], [1.0, 4.0, 8.0], [1.0, 2.0, 6.0]])
+    wind_align = torch.tensor([1.0])
+
+    loss, comp = physics_loss(pred, edge_index, alpha_wind=1.0, wind_align=wind_align)
+    assert comp["wind"] > 0.0
+    # If the gradient follows the wind (pred[2] >= pred[0]), penalty is zero.
+    pred_ok = torch.tensor([[1.0, 2.0, 3.0], [1.0, 4.0, 8.0], [1.0, 5.0, 9.0]])
+    _, comp_ok = physics_loss(pred_ok, edge_index, alpha_wind=1.0, wind_align=wind_align)
+    assert comp_ok["wind"] == 0.0
 
 
 def test_gaussian_nll_shape():

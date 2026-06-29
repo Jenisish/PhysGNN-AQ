@@ -18,12 +18,16 @@ def build_graph(
     points: pd.DataFrame,
     k: int,
     max_dist_km: float,
+    sigma_km: float | None = None,
+    undirected: bool | None = None,
+    row_normalize: bool | None = None,
 ) -> dict:
-    """Build a static, undirected k-NN spatial graph over stations.
+    """Build a static k-NN spatial graph over stations.
 
-    Edge weights use a Gaussian kernel ``exp(-dist / sigma)`` where ``sigma``
-    is the median haversine distance among the retained edges.  The graph has
-    no self-loops and every edge is stored in both directions.
+    Edge weights use the thesis Gaussian kernel
+    ``exp(-dist^2 / (2 * sigma^2))`` with ``sigma=35 km`` by default.  The
+    graph can be forced undirected or left directed, and can be row-normalised
+    so each target node's incoming weights sum to one.
 
     Parameters
     ----------
@@ -36,18 +40,38 @@ def build_graph(
         Maximum allowed edge length.  Neighbours farther than this are
         discarded, so isolated stations can have fewer than ``k`` edges or
         none at all.
+    sigma_km:
+        Length scale for the Gaussian kernel.  Defaults to the value in
+        ``frozen_constants.yaml`` (``graph.sigma_km``) or 35.0 if absent.
+    undirected:
+        If ``True`` every edge is stored in both directions.  Defaults to the
+        value in ``frozen_constants.yaml`` (``graph.undirected``) or ``True``.
+    row_normalize:
+        If ``True`` incoming edge weights for each node sum to one.  Defaults
+        to the value in ``frozen_constants.yaml`` (``graph.row_normalize``) or
+        ``False``.
 
     Returns
     -------
     dict with keys:
         - ``edge_index``: ``torch.LongTensor`` of shape ``[2, n_edges]``.
         - ``edge_weight``: ``torch.FloatTensor`` of shape ``[n_edges]`` using
-          ``exp(-dist / sigma)`` where ``sigma`` is the median edge distance;
-          empty if there are no edges.
+          ``exp(-dist^2 / (2 * sigma^2))``; empty if there are no edges.
         - ``edge_attr``: ``torch.FloatTensor`` of edge distances in km.
         - ``node_index``: mapping from ``station_name`` to integer node id.
         - ``pos``: ``torch.FloatTensor`` of lat/lon for each node.
     """
+    from src.constants import load_constants
+
+    cfg = load_constants()
+    cfg_graph = cfg.get("graph", {})
+    if sigma_km is None:
+        sigma_km = float(cfg_graph.get("sigma_km", 35.0))
+    if undirected is None:
+        undirected = bool(cfg_graph.get("undirected", True))
+    if row_normalize is None:
+        row_normalize = bool(cfg_graph.get("row_normalize", False))
+
     required = {"station_name", "lat", "lon"}
     missing = required - set(points.columns)
     if missing:
@@ -80,22 +104,31 @@ def build_graph(
         mask = within.ravel()
         edges = set(zip(rows[mask].tolist(), cols[mask].tolist()))
 
-    # Make undirected.
-    undirected = {(min(u, v), max(u, v)) for u, v in edges}
-    edge_list = sorted(undirected)
+    if undirected:
+        edges = {(min(u, v), max(u, v)) for u, v in edges}
+
+    edge_list = sorted(edges)
 
     if edge_list:
         edge_index = torch.tensor(edge_list, dtype=torch.long).t().contiguous()
-        # Duplicate for the reverse direction to keep the graph undirected.
-        edge_index = torch.cat([edge_index, edge_index.flip(0)], dim=1)
-        distances = np.array([dist[u, v] for u, v in edge_list])
-        distances_full = np.concatenate([distances, distances])
-        sigma = float(np.median(distances))
+        if undirected:
+            # Duplicate for the reverse direction to keep the graph undirected.
+            edge_index = torch.cat([edge_index, edge_index.flip(0)], dim=1)
+            distances = np.array([dist[u, v] for u, v in edge_list])
+            distances_full = np.concatenate([distances, distances])
+        else:
+            distances = np.array([dist[u, v] for u, v in edge_list])
+            distances_full = distances
+
+        sigma = float(sigma_km)
         if sigma == 0.0:
             sigma = 1.0
-        weights = np.exp(-distances_full / sigma)
+        weights = np.exp(-(distances_full ** 2) / (2.0 * sigma ** 2))
         edge_weight = torch.tensor(weights, dtype=torch.float)
         edge_attr = torch.tensor(distances_full, dtype=torch.float)
+
+        if row_normalize:
+            edge_weight = _row_normalize_edge_weight(edge_index, edge_weight, n_nodes)
     else:
         edge_index = torch.empty((2, 0), dtype=torch.long)
         edge_weight = torch.empty((0,), dtype=torch.float)
@@ -110,6 +143,121 @@ def build_graph(
         "node_index": node_index,
         "pos": pos,
     }
+
+
+def _row_normalize_edge_weight(
+    edge_index: torch.Tensor,
+    edge_weight: torch.Tensor,
+    n_nodes: int,
+) -> torch.Tensor:
+    """Return edge weights normalised so incoming weights sum to one per node."""
+    deg = torch.zeros(n_nodes, dtype=edge_weight.dtype)
+    deg.index_add_(0, edge_index[1], edge_weight)
+    deg = deg.clamp(min=1e-12)
+    return edge_weight / deg[edge_index[1]]
+
+
+def _cosine_similarity_2d(u: np.ndarray, v: np.ndarray) -> np.ndarray:
+    """Pairwise cosine similarity of wind vectors (u, v)."""
+    norm_u = np.linalg.norm(u, axis=1, keepdims=True)
+    norm_v = np.linalg.norm(v, axis=1, keepdims=True)
+    denom = norm_u * norm_v.T
+    denom = np.where(denom == 0, 1.0, denom)
+    return (u @ v.T) / denom
+
+
+def build_wind_weighted_graph(
+    points: pd.DataFrame,
+    wind_u: np.ndarray,
+    wind_v: np.ndarray,
+    k: int,
+    max_dist_km: float,
+    sigma_km: float | None = None,
+    wind_align_alpha: float | None = None,
+    row_normalize: bool | None = None,
+) -> dict:
+    """Build a directed, daily wind-weighted graph.
+
+    Edge weight from station ``i`` to ``j`` is:
+        ``A_ij = exp(-d_ij^2 / (2 sigma^2)) * (1 + alpha * max(0, cos_align_ij))``
+    where ``cos_align_ij`` is the cosine of the angle between the vector from
+    ``i`` to ``j`` and the wind vector at the target ``j``.  The boost is only
+    applied when wind blows from ``i`` toward ``j``.
+
+    Parameters
+    ----------
+    points:
+        DataFrame with columns ``station_name``, ``lat``, ``lon``.
+    wind_u, wind_v:
+        Per-station wind components (m/s) aligned with ``points`` rows.
+    k, max_dist_km:
+        k-NN and distance cutoff.
+    sigma_km:
+        Gaussian length scale.  Defaults to ``graph.sigma_km`` (35.0).
+    wind_align_alpha:
+        Wind-alignment boost coefficient.  Defaults to
+        ``graph.wind_align_alpha`` (0.75).
+    row_normalize:
+        Whether to row-normalise incoming weights.  Defaults to
+        ``graph.row_normalize`` (False).
+
+    Returns
+    -------
+    dict compatible with :func:`build_graph` plus ``wind_align`` edge attribute.
+    """
+    from src.constants import load_constants
+
+    cfg = load_constants().get("graph", {})
+    if sigma_km is None:
+        sigma_km = float(cfg.get("sigma_km", 35.0))
+    if wind_align_alpha is None:
+        wind_align_alpha = float(cfg.get("wind_align_alpha", 0.75))
+    if row_normalize is None:
+        row_normalize = bool(cfg.get("row_normalize", False))
+
+    graph = build_graph(
+        points, k, max_dist_km, sigma_km=sigma_km, undirected=False, row_normalize=False
+    )
+    edge_index = graph["edge_index"]
+    if edge_index.shape[1] == 0:
+        graph["wind_align"] = graph["edge_weight"].clone()
+        return graph
+
+    unique = points.drop_duplicates(subset="station_name").reset_index(drop=True)
+    lat = unique["lat"].to_numpy(dtype=float)
+    lon = unique["lon"].to_numpy(dtype=float)
+
+    # Vector from source i to target j in (north, east) components.
+    # Wind u/v are (east, north), so we order edge displacement as (north, east)
+    # to match.
+    src = edge_index[0].numpy()
+    dst = edge_index[1].numpy()
+    dnorth = lat[dst] - lat[src]
+    deast = lon[dst] - lon[src]
+    edge_vec = np.column_stack([dnorth, deast])
+    target_wind = np.column_stack([wind_v[dst], wind_u[dst]])
+
+    cos_align = np.einsum("ij,ij->i", edge_vec, target_wind)
+    norm_edge = np.linalg.norm(edge_vec, axis=1)
+    norm_wind = np.linalg.norm(target_wind, axis=1)
+    denom = norm_edge * norm_wind
+    with np.errstate(divide="ignore", invalid="ignore"):
+        cos_align = np.where(denom > 0, cos_align / denom, 0.0)
+    cos_align = np.clip(cos_align, -1.0, 1.0)
+
+    boost = 1.0 + wind_align_alpha * np.maximum(0.0, cos_align)
+    weights = graph["edge_weight"].numpy() * boost
+    edge_weight = torch.tensor(weights, dtype=torch.float)
+    wind_align = torch.tensor(cos_align, dtype=torch.float)
+
+    if row_normalize:
+        edge_weight = _row_normalize_edge_weight(
+            edge_index, edge_weight, len(unique)
+        )
+
+    graph["edge_weight"] = edge_weight
+    graph["wind_align"] = wind_align
+    return graph
 
 """PyTorch Geometric dataset builder for daily PhysGNNAQ snapshots."""
 
