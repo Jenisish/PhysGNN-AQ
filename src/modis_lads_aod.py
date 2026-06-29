@@ -9,12 +9,12 @@ back to the Open-Meteo/CAMS AOD path.
 
 from __future__ import annotations
 
+import importlib.util
 import logging
 import os
 import re
 import time
 import warnings
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -153,14 +153,13 @@ def _download_lads_file(
 
 def _import_pyhdf() -> tuple[Any, Any]:
     """Import pyhdf lazily; raise a clear error if missing."""
-    try:
-        from pyhdf.SD import SD, SDC  # type: ignore[import-not-found]
-        return SD, SDC
-    except Exception as exc:
+    if importlib.util.find_spec("pyhdf") is None:
         raise ImportError(
             "pyhdf is required to read MCD19A2 HDF4 files. "
             "Install it with: pip install pyhdf"
-        ) from exc
+        )
+    from pyhdf.SD import SD, SDC  # type: ignore[import-not-found]
+    return SD, SDC
 
 
 def _read_mcd19a2_sds(

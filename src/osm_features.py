@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
 from src.constants import load_constants
-from src.utils import haversine_distance
 
 """Free OpenStreetMap static features for stations and grid nodes.
 
@@ -128,12 +126,3 @@ def land_use_fractions_at_points(
     points["lulc_water"] = water
     return points
 
-
-def osm_features_at_points(
-    points: pd.DataFrame,
-    buffer_meters: float | None = None,
-) -> pd.DataFrame:
-    """Convenience wrapper: road density + land-use fractions."""
-    points = road_density_at_points(points, buffer_meters=buffer_meters)
-    points = land_use_fractions_at_points(points, buffer_meters=buffer_meters)
-    return points

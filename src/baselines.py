@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.util
 from typing import Any
 
 import numpy as np
@@ -17,19 +18,11 @@ optional dependencies.
 
 
 def _has_lightgbm() -> bool:
-    try:
-        import lightgbm as lgb  # noqa: F401
-        return True
-    except ImportError:
-        return False
+    return importlib.util.find_spec("lightgbm") is not None
 
 
 def _has_catboost() -> bool:
-    try:
-        import catboost as cb  # noqa: F401
-        return True
-    except ImportError:
-        return False
+    return importlib.util.find_spec("catboost") is not None
 
 
 class XGBoostQuantileRegressor(BaseEstimator, RegressorMixin):
@@ -75,7 +68,7 @@ class XGBoostQuantileRegressor(BaseEstimator, RegressorMixin):
                 params["quantile_alpha"] = self.quantile
             else:
                 params["alpha"] = self.quantile
-        self.model_ = XGBRegressor(**params)
+        self.model_ = XGBRegressor(objective=objective, **params)
         self.model_.fit(X, y)
         return self
 

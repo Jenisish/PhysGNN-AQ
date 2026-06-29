@@ -181,7 +181,6 @@ def test_physics_loss_aod_consistency_requires_inputs():
 
 def test_physics_loss_wind_direction():
     """Wind-direction loss penalises gradients that contradict wind alignment."""
-    n_nodes = 3
     # Edge 0 -> 2 with strong wind alignment (wind at 2 blows from 0).
     edge_index = torch.tensor([[0], [2]], dtype=torch.long)
     pred = torch.tensor([[1.0, 5.0, 9.0], [1.0, 4.0, 8.0], [1.0, 2.0, 6.0]])

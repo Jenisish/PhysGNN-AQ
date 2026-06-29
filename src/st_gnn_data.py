@@ -157,15 +157,6 @@ def _row_normalize_edge_weight(
     return edge_weight / deg[edge_index[1]]
 
 
-def _cosine_similarity_2d(u: np.ndarray, v: np.ndarray) -> np.ndarray:
-    """Pairwise cosine similarity of wind vectors (u, v)."""
-    norm_u = np.linalg.norm(u, axis=1, keepdims=True)
-    norm_v = np.linalg.norm(v, axis=1, keepdims=True)
-    denom = norm_u * norm_v.T
-    denom = np.where(denom == 0, 1.0, denom)
-    return (u @ v.T) / denom
-
-
 def build_wind_weighted_graph(
     points: pd.DataFrame,
     wind_u: np.ndarray,
