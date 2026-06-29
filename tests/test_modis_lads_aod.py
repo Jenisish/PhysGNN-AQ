@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.modis_lads_aod import _list_lads_files, latlon_to_modis_tile
+from src.modis_lads_aod import _download_lads_file, _list_lads_files, latlon_to_modis_tile
 
 
 @pytest.mark.parametrize(
@@ -40,3 +40,33 @@ def test_list_lads_files_parses_json_content():
         files = _list_lads_files(2024, 1, 24, 6, token="fake-token")
 
     assert files == ["MCD19A2.A2024001.h24v06.061.2024001000000.hdf"]
+
+
+def test_download_lads_file_caches_and_uses_token(tmp_path):
+    filename = "MCD19A2.A2024001.h24v06.061.2024001000000.hdf"
+
+    class FakeResponse:
+        status_code = 200
+        headers = {}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def raise_for_status(self):
+            pass
+
+        def iter_content(self, chunk_size):
+            return [b"fake-hdf-bytes"]
+
+    with patch("src.modis_lads_aod.requests.get", return_value=FakeResponse()) as mock_get:
+        path = _download_lads_file(
+            filename, 2024, 1, token="fake-token", cache_dir=tmp_path
+        )
+
+    assert path.exists()
+    assert path.read_bytes() == b"fake-hdf-bytes"
+    mock_get.assert_called_once()
+    assert "Authorization" in mock_get.call_args.kwargs["headers"]

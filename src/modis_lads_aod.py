@@ -117,3 +117,31 @@ def _list_lads_files(
         for item in payload.get("content", [])
         if pattern.match(item.get("name", ""))
     ]
+
+
+def _download_lads_file(
+    filename: str,
+    year: int,
+    doy: int,
+    token: str | None = None,
+    cache_dir: Path | str | None = None,
+) -> Path:
+    """Download a single LAADS HDF file to the local cache and return its path."""
+    cache_dir = Path(cache_dir or _DEFAULT_CACHE)
+    dest = cache_dir / _PRODUCT / _COLLECTION / str(year) / f"{doy:03d}" / filename
+    if dest.exists() and dest.stat().st_size > 0:
+        return dest
+
+    url = f"{_DOWNLOAD_URL}/{_COLLECTION}/{_PRODUCT}/{year}/{doy:03d}/{filename}"
+    headers: dict[str, str] = {}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with requests.get(url, headers=headers, stream=True, timeout=300) as response:
+        response.raise_for_status()
+        with dest.open("wb") as f:
+            for chunk in response.iter_content(chunk_size=1024 * 1024):
+                if chunk:
+                    f.write(chunk)
+    return dest
