@@ -57,6 +57,10 @@ env/
 # Logs
 *.log
 
+# Worktrees
+.worktrees/
+worktrees/
+
 # Diff / patch artifacts
 src_cleanup*.diff
 
