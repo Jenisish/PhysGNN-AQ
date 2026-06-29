@@ -1,4 +1,5 @@
 from __future__ import annotations
+import os
 import random
 import time
 from pathlib import Path
@@ -61,6 +62,10 @@ def _client() -> Any:
 
 def _to_ist_date(series: pd.Series) -> pd.Series:
     return pd.to_datetime(series).dt.tz_convert("Asia/Kolkata").dt.date
+
+
+def _to_ist_hour(series: pd.Series) -> pd.Series:
+    return pd.to_datetime(series).dt.tz_convert("Asia/Kolkata").dt.hour
 
 
 def _is_rate_limit(err: Exception) -> bool:
@@ -196,6 +201,7 @@ def _aggregate_weather(hourly: pd.DataFrame) -> pd.DataFrame:
     """Aggregate hourly weather to daily features (IST calendar day)."""
     hourly = hourly.copy()
     hourly["date_ist"] = _to_ist_date(hourly["datetime_utc"])
+    hourly["hour_ist"] = _to_ist_hour(hourly["datetime_utc"])
 
     agg = {
         "temperature_2m": ["mean", "min", "max"],
@@ -227,6 +233,21 @@ def _aggregate_weather(hourly: pd.DataFrame) -> pd.DataFrame:
         .reset_index(name="wd10_mean")
     )
     daily = daily.merge(wd_daily, on="date_ist", how="left")
+
+    # Satellite overpass window (local 10:00–14:00) for physics loss.
+    overpass = hourly[(hourly["hour_ist"] >= 10) & (hourly["hour_ist"] <= 14)]
+    if not overpass.empty:
+        overpass_daily = (
+            overpass.groupby("date_ist")
+            .agg(rh_overpass=("relative_humidity_2m", "mean"),
+                 blh_overpass=("boundary_layer_height", "mean"))
+            .reset_index()
+        )
+        daily = daily.merge(overpass_daily, on="date_ist", how="left")
+    else:
+        daily["rh_overpass"] = np.nan
+        daily["blh_overpass"] = np.nan
+
     return daily
 
 
@@ -484,3 +505,38 @@ def era5_to_dataframe(
         c for c in merged.columns if c not in ["date_utc", "point_id", "lat", "lon", "point"]
     ]
     return merged[keep].reset_index(drop=True)
+
+
+def aod_at_points(
+    points: pd.DataFrame,
+    start: str,
+    end: str,
+    source: str = "auto",
+    **kwargs: Any,
+) -> pd.DataFrame:
+    """Fetch daily AOD for each point, preferring free MODIS when configured.
+
+    Parameters
+    ----------
+    source : {"auto", "openmeteo", "modis"}
+        * ``auto`` uses MODIS/LADS if ``LAADS_APP_TOKEN`` is set and ``pyhdf`` is
+          installed; otherwise Open-Meteo/CAMS.
+        * ``openmeteo`` always uses Open-Meteo/CAMS.
+        * ``modis`` always uses MODIS/LADS (raises if unavailable).
+    """
+    if source == "openmeteo":
+        return daily_aod_at_points(points, start, end, **kwargs)
+    if source == "modis":
+        from src.modis_lads_aod import modis_aod_at_points
+        return modis_aod_at_points(points, start, end, fallback=False, **kwargs)
+
+    if source != "auto":
+        raise ValueError(f"Unknown AOD source: {source!r}")
+
+    if os.environ.get("LAADS_APP_TOKEN"):
+        try:
+            from src.modis_lads_aod import modis_aod_at_points
+            return modis_aod_at_points(points, start, end, fallback=False, **kwargs)
+        except ImportError:
+            pass
+    return daily_aod_at_points(points, start, end, **kwargs)

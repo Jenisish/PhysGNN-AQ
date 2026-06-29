@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
@@ -48,6 +49,20 @@ def test_aggregate_weather_uses_ist_date():
     assert daily["t2m_max"].iloc[0] == 15.0
     assert abs(daily["tp_sum"].iloc[0] - 0.3) < 1e-9
     assert daily["blh_mean"].iloc[0] == 500.0
+
+
+def test_aggregate_weather_computes_overpass_variables():
+    """Overpass columns must reflect local 10:00–14:00 averages."""
+    hourly = _weather_hourly()
+    # Shift timestamps so 10:00–14:00 IST falls in the UTC window.
+    hourly["datetime_utc"] = pd.date_range(
+        "2024-01-01T04:00", periods=6, freq="h", tz="UTC"
+    )
+    daily = openmeteo._aggregate_weather(hourly)
+    assert "rh_overpass" in daily.columns
+    assert "blh_overpass" in daily.columns
+    assert daily["rh_overpass"].iloc[0] == 60.0
+    assert daily["blh_overpass"].iloc[0] == 500.0
 
 
 def test_aggregate_aod_uses_ist_date_and_handles_nan():
@@ -239,3 +254,25 @@ def test_fetch_batch_raises_after_max_rate_limits(monkeypatch):
 
     assert fake_session.calls == 5
     assert len(sleeps) == 4
+
+
+def test_aod_at_points_prefers_modis_when_token_present(monkeypatch):
+    points = pd.DataFrame({"point_id": ["p1"], "lat": [1.0], "lon": [2.0]})
+
+    def fake_modis(pts, start, end, fallback=False, **kwargs):
+        return pd.DataFrame({"source": ["modis"]})
+
+    with patch.dict("os.environ", {"LAADS_APP_TOKEN": "fake-token"}):
+        with patch.object(openmeteo, "daily_aod_at_points", return_value=pd.DataFrame({"source": ["openmeteo"]})):
+            with patch("src.modis_lads_aod.modis_aod_at_points", fake_modis):
+                df = openmeteo.aod_at_points(points, "2024-01-01", "2024-01-01")
+
+    assert df["source"].iloc[0] == "modis"
+
+
+def test_aod_at_points_uses_openmeteo_without_token():
+    points = pd.DataFrame({"point_id": ["p1"], "lat": [1.0], "lon": [2.0]})
+    with patch.object(openmeteo, "daily_aod_at_points", return_value=pd.DataFrame({"source": ["openmeteo"]})) as mock_fn:
+        df = openmeteo.aod_at_points(points, "2024-01-01", "2024-01-01")
+    assert df["source"].iloc[0] == "openmeteo"
+    mock_fn.assert_called_once()
