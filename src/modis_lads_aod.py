@@ -145,3 +145,101 @@ def _download_lads_file(
                 if chunk:
                     f.write(chunk)
     return dest
+
+
+def _import_pyhdf() -> tuple[Any, Any]:
+    """Import pyhdf lazily; raise a clear error if missing."""
+    try:
+        from pyhdf.SD import SD, SDC  # type: ignore[import-not-found]
+        return SD, SDC
+    except Exception as exc:
+        raise ImportError(
+            "pyhdf is required to read MCD19A2 HDF4 files. "
+            "Install it with: pip install pyhdf"
+        ) from exc
+
+
+def _read_mcd19a2_sds(
+    hdf_path: Path, sds_name: str = _SDS_AOD
+) -> tuple[np.ndarray, Any]:
+    """Read an SDS from an MCD19A2 HDF4 file and apply scale/offset/fill."""
+    SD, SDC = _import_pyhdf()
+    hdf = SD(str(hdf_path), SDC.READ)
+    sds = hdf.select(sds_name)
+    data = sds.get().astype(np.float64)
+    attrs = sds.attributes(full=1)
+
+    fill_value = attrs["_FillValue"][0]
+    valid_range = attrs["valid_range"][0]
+    scale_factor = attrs["scale_factor"][0]
+    add_offset = attrs.get("add_offset", [0.0])[0]
+
+    invalid = (data < valid_range[0]) | (data > valid_range[1]) | (data == fill_value)
+    data[invalid] = np.nan
+    data = (data - add_offset) * scale_factor
+    return data, hdf
+
+
+def _tile_sinusoidal_grids(hdf: Any) -> tuple[np.ndarray, np.ndarray]:
+    """Return the sinusoidal x and y coordinate grids for the tile."""
+    SD, SDC = _import_pyhdf()
+    meta = hdf.attributes(full=1)["StructMetadata.0"][0]
+
+    ul_match = re.search(
+        r"UpperLeftPointMtrs=\(([+-]?\d+\.\d+),([+-]?\d+\.\d+)\)", meta
+    )
+    lr_match = re.search(
+        r"LowerRightMtrs=\(([+-]?\d+\.\d+),([+-]?\d+\.\d+)\)", meta
+    )
+    if not ul_match or not lr_match:
+        raise ValueError("Could not parse tile extents from StructMetadata.0")
+
+    x0, y0 = float(ul_match.group(1)), float(ul_match.group(2))
+    x1, y1 = float(lr_match.group(1)), float(lr_match.group(2))
+
+    sds = hdf.select(_SDS_AOD)
+    shape = sds.get().shape
+    rows, cols = shape[-2], shape[-1]
+    x = np.linspace(x0, x1, cols)
+    y = np.linspace(y0, y1, rows)
+    return np.meshgrid(x, y)
+
+
+def _qa_acceptable(qa: np.ndarray, qa_min: int) -> np.ndarray:
+    """Return mask of MCD19A2 AOD_QA pixels meeting the configured threshold."""
+    aod_qa = (qa.astype(np.uint16) >> 8) & 0xF
+    return aod_qa <= qa_min
+
+
+def _extract_mcd19a2_buffer(
+    hdf_path: Path,
+    lat: float,
+    lon: float,
+    radius_m: float = _BUFFER_M,
+    qa_min: int = _QA_MIN,
+) -> dict[str, Any]:
+    """Compute 3 km buffer statistics for MCD19A2 AOD at a WGS84 point."""
+    aod, hdf = _read_mcd19a2_sds(hdf_path, _SDS_AOD)
+    qa, _ = _read_mcd19a2_sds(hdf_path, _SDS_QA)
+
+    # Average across orbit overpasses (first dimension) for a daily value.
+    if aod.ndim == 3:
+        aod = np.nanmean(aod, axis=0)
+    if qa.ndim == 3:
+        qa = qa[0]
+
+    xv, yv = _tile_sinusoidal_grids(hdf)
+    px, py = _latlon_to_sinusoidal(lat, lon)
+
+    in_buffer = (xv - px) ** 2 + (yv - py) ** 2 <= radius_m**2
+    valid = in_buffer & _qa_acceptable(qa, qa_min) & np.isfinite(aod)
+
+    values = aod[valid]
+    count = int(values.size)
+    if count == 0:
+        return {"mean": np.nan, "std": np.nan, "count": 0, "valid_fraction": 0.0}
+
+    mean = float(np.nanmean(values))
+    std = float(np.nanstd(values)) if count > 1 else np.nan
+    valid_fraction = float(count / in_buffer.sum())
+    return {"mean": mean, "std": std, "count": count, "valid_fraction": valid_fraction}

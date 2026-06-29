@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from src.modis_lads_aod import _download_lads_file, _list_lads_files, latlon_to_modis_tile
+from src.modis_lads_aod import (
+    _download_lads_file,
+    _extract_mcd19a2_buffer,
+    _list_lads_files,
+    latlon_to_modis_tile,
+)
 
 
 @pytest.mark.parametrize(
@@ -70,3 +76,28 @@ def test_download_lads_file_caches_and_uses_token(tmp_path):
     assert path.read_bytes() == b"fake-hdf-bytes"
     mock_get.assert_called_once()
     assert "Authorization" in mock_get.call_args.kwargs["headers"]
+
+
+def test_extract_mcd19a2_buffer_computes_mean_std_count(monkeypatch):
+    """Buffer stats should average valid AOD pixels inside the radius."""
+    aod = np.full((1, 10, 10), np.nan)
+    aod[0, 4:7, 4:7] = 0.5
+    qa = np.zeros((1, 10, 10), dtype=np.uint16)
+
+    def _fake_read(path, sds_name="Optical_Depth_055"):
+        if sds_name == "Optical_Depth_055":
+            return aod, None
+        return qa, None
+
+    def _fake_geo(hdf):
+        x = np.linspace(-5000, 5000, 10)
+        y = np.linspace(5000, -5000, 10)
+        return np.meshgrid(x, y)
+
+    monkeypatch.setattr("src.modis_lads_aod._read_mcd19a2_sds", _fake_read)
+    monkeypatch.setattr("src.modis_lads_aod._tile_sinusoidal_grids", _fake_geo)
+
+    stats = _extract_mcd19a2_buffer(Path("fake.hdf"), lat=0.0, lon=0.0, radius_m=3000)
+    assert stats["count"] == 9
+    np.testing.assert_allclose(stats["mean"], 0.5)
+    np.testing.assert_allclose(stats["std"], 0.0)
