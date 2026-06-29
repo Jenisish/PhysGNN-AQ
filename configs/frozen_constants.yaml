@@ -24,6 +24,17 @@ ingestion:
   osm_buffer_meters: 1000
   modis_scale_meters: 1000
   openaq_max_pages: 1000
+  lads_modis:
+    product: MCD19A2
+    collection: "61"
+    base_url: "https://ladsweb.modaps.eosdis.nasa.gov"
+    archive_url: "https://ladsweb.modaps.eosdis.nasa.gov/api/v2/content/archives/allData"
+    download_url: "https://ladsweb.modaps.eosdis.nasa.gov/archive/allData"
+    buffer_meters: 3000
+    qa_min: 0
+    cache_dir: "data/raw/lads_mcd19a2"
+    sds_aod_550: "Optical_Depth_055"
+    sds_qa: "AOD_QA"
 
 openaq:
   base_url: "https://api.openaq.org/v3"
@@ -142,8 +153,10 @@ graph:
   k_neighbors: 10          # must match st_gnn.k_neighbors
   max_dist_km: 100.0       # must match st_gnn.max_dist_km
   kernel: "gaussian"
-  sigma: "median_distance" # sigma = median(edge distances); edge_weight = exp(-dist/sigma)
-  undirected: true
+  sigma_km: 35.0           # spec Gaussian length scale: exp(-d^2 / (2 sigma^2))
+  wind_align_alpha: 0.75   # directed wind-alignment boost
+  undirected: true         # set false for directed wind-weighted graph
+  row_normalize: false     # set true to normalise incoming edge weights per node
   self_loops: false
 
 st_gnn:
@@ -176,8 +189,12 @@ losses:
   physics:
     spatial_smoothness: "MSE(pred[src] - pred[dst]) weighted by edge_weight"
     temporal_smoothness: "MSE(pred[t] - pred[t-1]) across consecutive daily snapshots"
+    aod_consistency: "z-score MSE between q50 prediction and RH/BLH-adjusted AOD on unlabeled nodes"
+    wind_direction: "ReLU(-(pred[dst]-pred[src]) * wind_align) over directed edges"
     alpha_spatial: 1.0
     alpha_temporal: 1.0
+    alpha_aod: 0.0
+    alpha_wind: 0.0
 
 cv:
   fold_assignment: "hash(station_id, 42) mod n_folds"
