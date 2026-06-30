@@ -36,6 +36,7 @@ dist/
 .mypy_cache/
 .ruff_cache/
 .tox/
+mlruns/
 
 # Environments
 .venv/

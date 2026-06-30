@@ -7,8 +7,7 @@ import torch
 from torch_geometric.data import Data
 
 from src.physgnnaq import PhysGNNAQ
-from src.st_gnn_training import physics_loss
-from src.st_gnn_training import train_epoch, eval_epoch, gaussian_nll
+from src.st_gnn import eval_epoch, gaussian_nll, physics_loss, train_epoch
 
 
 def _make_synthetic_snapshot(n_nodes: int = 5, n_features: int = 4, seed: int = 0) -> Data:

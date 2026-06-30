@@ -1,4 +1,3 @@
 from __future__ import annotations
 
-"""Alignment package."""
-
+"""PhysGNN-AQ source package."""

@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.conformal import mondrian_conformal, coverage_by_strata
+from src.conformal import coverage_by_strata, mondrian_conformal
 
 
 def _make_calibration_df(n: int = 200, seed: int = 0) -> pd.DataFrame:

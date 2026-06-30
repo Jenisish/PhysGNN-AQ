@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 import torch
 
-from src.st_gnn_data import build_graph, build_wind_weighted_graph
+from src.st_gnn import build_graph, build_wind_weighted_graph
 from src.utils import haversine_distance
 
 

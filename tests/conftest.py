@@ -1,7 +1,11 @@
 """Pytest shared fixtures."""
 
-from pathlib import Path
+import os
 import sys
+from pathlib import Path
+
+# macOS: allow multiple OpenMP runtimes (e.g., torch + xgboost) in one process.
+os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:

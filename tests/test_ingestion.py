@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pandas as pd
 
+from src.constants import OPENAQ_PM25_SCHEMA
 from src.ingestion_cpcb_openaq import (
     _convert_to_ugm3,
     _parse_found,
@@ -12,7 +13,6 @@ from src.ingestion_cpcb_openaq import (
     fetch_openaq_locations,
     fetch_pm25,
 )
-from src.constants import OPENAQ_PM25_SCHEMA
 
 
 class FakeResponse:
@@ -60,7 +60,7 @@ def test_location_parsing_extracts_pm25_sensor(monkeypatch):
         ],
     }
 
-    def fake_get(url, headers, params, timeout):
+    def fake_get(url, headers, params, **kwargs):
         return FakeResponse(payload)
 
     monkeypatch.setattr("src.ingestion_cpcb_openaq.requests.get", fake_get)
@@ -92,7 +92,7 @@ def test_fetch_pm25_uses_sensor_scoped_v3_endpoint(monkeypatch):
         ],
     }
 
-    def fake_get(url, headers, params, timeout):
+    def fake_get(url, headers, params, **kwargs):
         seen_urls.append(url)
         return FakeResponse(payload)
 
@@ -152,7 +152,7 @@ def test_pagination_continues_when_found_is_greater_than_string(monkeypatch):
         {"meta": {"found": 200}, "results": [{"id": i} for i in range(200, 250)]},
     ]
 
-    def fake_get(url, headers, params, timeout):
+    def fake_get(url, headers, params, **kwargs):
         calls.append(params.get("page"))
         return FakeResponse(pages[min(len(calls) - 1, len(pages) - 1)])
 

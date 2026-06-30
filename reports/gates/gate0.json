@@ -50,5 +50,9 @@
     "coverage_min": 0.7,
     "usable_stations_per_city_min": 5,
     "valid_days_per_station_min": 250
-  }
+  },
+  "warnings": [
+    "Mumbai: raw coverage 1.389 > 1.0; registry total may be stale and was clipped for the gate decision.",
+    "Pune: raw coverage 2.000 > 1.0; registry total may be stale and was clipped for the gate decision."
+  ]
 }

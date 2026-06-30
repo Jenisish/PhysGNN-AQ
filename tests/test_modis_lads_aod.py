@@ -10,7 +10,7 @@ import pandas as pd
 import pytest
 import requests
 
-from src.modis_lads_aod import (
+from src.satellite_meteo import (
     _download_lads_file,
     _extract_mcd19a2_buffer,
     _list_lads_files,
@@ -42,7 +42,7 @@ def test_list_lads_files_parses_json_content():
         ]
     }
 
-    with patch("src.modis_lads_aod.requests.Session.get") as mock_get:
+    with patch("src.satellite_meteo.requests.Session.get") as mock_get:
         mock_get.return_value.raise_for_status = lambda: None
         mock_get.return_value.json = lambda: fake_json
         files = _list_lads_files(2024, 1, 24, 6, token="fake-token")
@@ -69,7 +69,7 @@ def test_download_lads_file_caches_and_uses_token(tmp_path):
         def iter_content(self, chunk_size):
             return [b"fake-hdf-bytes"]
 
-    with patch("src.modis_lads_aod.requests.get", return_value=FakeResponse()) as mock_get:
+    with patch("src.satellite_meteo.requests.get", return_value=FakeResponse()) as mock_get:
         path = _download_lads_file(
             filename, 2024, 1, token="fake-token", cache_dir=tmp_path
         )
@@ -96,8 +96,8 @@ def test_extract_mcd19a2_buffer_computes_mean_std_count(monkeypatch):
         y = np.linspace(5000, -5000, 10)
         return np.meshgrid(x, y)
 
-    monkeypatch.setattr("src.modis_lads_aod._read_mcd19a2_sds", _fake_read)
-    monkeypatch.setattr("src.modis_lads_aod._tile_sinusoidal_grids", _fake_geo)
+    monkeypatch.setattr("src.satellite_meteo._read_mcd19a2_sds", _fake_read)
+    monkeypatch.setattr("src.satellite_meteo._tile_sinusoidal_grids", _fake_geo)
 
     stats = _extract_mcd19a2_buffer(Path("fake.hdf"), lat=0.0, lon=0.0, radius_m=3000)
     assert stats["count"] == 9
@@ -105,28 +105,11 @@ def test_extract_mcd19a2_buffer_computes_mean_std_count(monkeypatch):
     np.testing.assert_allclose(stats["std"], 0.0)
 
 
-def test_modis_aod_at_points_falls_back_to_openmeteo_without_token(monkeypatch):
+def test_modis_aod_at_points_raises_without_token(monkeypatch):
     points = pd.DataFrame({"point_id": ["p1"], "lat": [28.65], "lon": [77.10]})
-    fallback_called = {"args": None}
-
-    def fake_daily_aod_at_points(pts, start, end, **kwargs):
-        fallback_called["args"] = (pts, start, end)
-        return pd.DataFrame({
-            "date_ist": [pd.to_datetime("2024-01-01").date()],
-            "aod_550_mean": [0.3],
-            "aod_550_count": [1],
-            "point_id": ["p1"],
-            "lat": [28.65],
-            "lon": [77.10],
-        })
-
-    monkeypatch.setattr(
-        "src.satellite_meteo.daily_aod_at_points", fake_daily_aod_at_points
-    )
-    df = modis_aod_at_points(points, "2024-01-01", "2024-01-01")
-
-    assert fallback_called["args"] is not None
-    assert "aod_550_mean" in df.columns
+    monkeypatch.delenv("LAADS_APP_TOKEN", raising=False)
+    with pytest.raises(RuntimeError, match="LAADS_APP_TOKEN"):
+        modis_aod_at_points(points, "2024-01-01", "2024-01-01")
 
 
 def test_list_lads_files_retries_transient_errors():
@@ -144,7 +127,7 @@ def test_list_lads_files_retries_transient_errors():
     for resp in [bad_response, good_response]:
         resp.raise_for_status = lambda: None
 
-    with patch("src.modis_lads_aod.requests.Session.get", side_effect=[bad_response, good_response]) as mock_get:
+    with patch("src.satellite_meteo.requests.Session.get", side_effect=[bad_response, good_response]) as mock_get:
         files = _list_lads_files(2024, 1, 24, 6, token="t")
 
     assert len(files) == 1
@@ -157,7 +140,7 @@ def test_download_lads_file_uses_existing_cache(tmp_path):
     dest.parent.mkdir(parents=True)
     dest.write_text("cached")
 
-    with patch("src.modis_lads_aod.requests.get") as mock_get:
+    with patch("src.satellite_meteo.requests.get") as mock_get:
         path = _download_lads_file(filename, 2024, 1, cache_dir=tmp_path)
 
     assert path.read_text() == "cached"
@@ -178,10 +161,10 @@ def test_modis_aod_at_points_with_token_and_mocked_hdf(monkeypatch, tmp_path):
     def fake_extract(path, lat, lon, radius_m, qa_min=0):
         return {"mean": 0.42, "std": 0.05, "count": 5, "valid_fraction": 0.8}
 
-    monkeypatch.setattr("src.modis_lads_aod._list_lads_files", fake_list)
-    monkeypatch.setattr("src.modis_lads_aod._download_lads_file", fake_download)
-    monkeypatch.setattr("src.modis_lads_aod._extract_mcd19a2_buffer", fake_extract)
-    monkeypatch.setattr("src.modis_lads_aod._import_pyhdf", lambda: (object, object))
+    monkeypatch.setattr("src.satellite_meteo._list_lads_files", fake_list)
+    monkeypatch.setattr("src.satellite_meteo._download_lads_file", fake_download)
+    monkeypatch.setattr("src.satellite_meteo._extract_mcd19a2_buffer", fake_extract)
+    monkeypatch.setattr("src.satellite_meteo._import_pyhdf", lambda: (object, object))
 
     df = modis_aod_at_points(points, "2024-01-01", "2024-01-01")
     assert len(df) == 1

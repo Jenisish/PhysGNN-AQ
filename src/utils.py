@@ -1,8 +1,9 @@
 from __future__ import annotations
+
 import numpy as np
 import pandas as pd
-from src.constants import EARTH_RADIUS_KM
-from src.constants import LABEL_DAILY_VALID_MIN_HOURS
+
+from src.constants import EARTH_RADIUS_KM, LABEL_DAILY_VALID_MIN_HOURS
 
 """Shared vectorized haversine distance helper."""
 
@@ -71,11 +72,6 @@ def haversine_matrix(lat_lon: np.ndarray, earth_radius_km: float = EARTH_RADIUS_
 
 
 
-def to_utc(series: pd.Series) -> pd.Series:
-    """Convert a datetime-like Series to timezone-aware UTC timestamps."""
-    return pd.to_datetime(series, utc=True)
-
-
 def add_local_date(
     df: pd.DataFrame,
     datetime_col: str = "datetime_utc",
@@ -84,9 +80,24 @@ def add_local_date(
 ) -> pd.DataFrame:
     """Return a copy with an IST/local calendar-date column derived from UTC."""
     out = df.copy()
-    out[datetime_col] = to_utc(out[datetime_col])
+    out[datetime_col] = pd.to_datetime(out[datetime_col], utc=True)
     out[date_col] = out[datetime_col].dt.tz_convert(timezone).dt.date
     return out
+
+
+def aod_rh_pbl_adjustment(
+    aod: np.ndarray | pd.Series,
+    rh: np.ndarray | pd.Series,
+    blh: np.ndarray | pd.Series,
+) -> np.ndarray | pd.Series:
+    """AOD corrected for hygroscopic growth and boundary-layer dilution.
+
+    Proxy formula: ``aod * (1 / (1 - RH/100))^0.6 / (BLH + 100)``.
+    RH is clipped at 99 % and BLH at 1 m to avoid division by zero.
+    """
+    rh_fraction = np.asarray(rh).clip(max=99.0) / 100.0
+    blh_safe = np.asarray(blh).clip(min=1.0)
+    return np.asarray(aod) * (1.0 / (1.0 - rh_fraction)) ** 0.6 / (blh_safe + 100.0)
 
 
 def hourly_to_valid_daily(

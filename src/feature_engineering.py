@@ -1,9 +1,13 @@
 from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
+
 from src.constants import load_constants
-from src.utils import haversine_matrix
-import hashlib
+from src.utils import aod_rh_pbl_adjustment, haversine_matrix
 
 """Feature matrix assembly: PM2.5 labels + Open-Meteo + AOD + GHSL static features."""
 
@@ -234,11 +238,17 @@ def merge_features(
     weather: pd.DataFrame,
     aod: pd.DataFrame,
     static: pd.DataFrame,
+    osm: pd.DataFrame | None = None,
+    viirs: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
-    """Merge PM2.5 labels with weather, AOD, and static features (GHSL)."""
+    """Merge PM2.5 labels with weather, AOD, static (GHSL), and optional OSM/VIIRS."""
     weather = weather.rename(columns={"point_id": "station_name"})
     aod = aod.rename(columns={"point_id": "station_name"})
     static = static.rename(columns={"point_id": "station_name"})
+    if osm is not None:
+        osm = osm.rename(columns={"point_id": "station_name"})
+    if viirs is not None:
+        viirs = viirs.rename(columns={"point_id": "station_name"})
 
     for d in (weather, aod):
         d["date_ist"] = pd.to_datetime(d["date_ist"]).dt.date
@@ -271,13 +281,8 @@ def merge_features(
     # boundary-layer dilution.  This is an empirical proxy, not a physical law;
     # it captures the expected qualitative relationship that higher AOD, higher
     # RH and a lower BLH are associated with higher surface PM2.5.
-    # aod_rh_pbl_adj = aod * (1/(1 - RH/100))^0.6 / (BLH + 100)
-    # RH is clipped at 99 %; BLH is clipped at 1 m to avoid division by zero.
-    rh_fraction = df["rh_mean"].clip(upper=99.0) / 100.0
-    df["aod_rh_pbl_adj"] = (
-        df["aod_550_mean"]
-        * (1.0 / (1.0 - rh_fraction)) ** 0.6
-        / (df["blh_mean"].clip(lower=1.0) + 100.0)
+    df["aod_rh_pbl_adj"] = aod_rh_pbl_adjustment(
+        df["aod_550_mean"], df["rh_mean"], df["blh_mean"]
     )
 
     # Keep lat/lon from static so leakage-safe spatial imputation can use them.
@@ -287,6 +292,25 @@ def merge_features(
         on=["city", "station_name"],
         how="left",
     )
+
+    # Optional OSM road density / land-use fractions.
+    if osm is not None and not osm.empty:
+        osm_cols = [c for c in osm.columns if c not in ["city", "station_name", "lat", "lon"]]
+        df = df.merge(
+            osm[["city", "station_name"] + osm_cols],
+            on=["city", "station_name"],
+            how="left",
+        )
+
+    # Optional VIIRS nightlight radiance.
+    if viirs is not None and not viirs.empty:
+        viirs_cols = [c for c in viirs.columns if c not in ["city", "station_name", "lat", "lon"]]
+        df = df.merge(
+            viirs[["city", "station_name"] + viirs_cols],
+            on=["city", "station_name"],
+            how="left",
+        )
+
     return df
 
 
@@ -296,18 +320,23 @@ def build_feature_matrix(
     weather_path: str,
     aod_path: str,
     static_path: str,
+    osm_path: str | None = None,
+    viirs_path: str | None = None,
 ) -> pd.DataFrame:
     """Assemble the raw feature matrix for modeling.
 
     Imputation is intentionally **not** applied here; callers should run
     :func:`impute_aod` with a train-fold mask after adding CV columns.
+    OSM and VIIRS features are merged only when their parquet files exist.
     """
     pm25 = load_usable_pm25(daily_path, table1_path)
     weather = pd.read_parquet(weather_path)
     aod = pd.read_parquet(aod_path)
     static = pd.read_parquet(static_path)
+    osm = pd.read_parquet(osm_path) if osm_path and Path(osm_path).exists() else None
+    viirs = pd.read_parquet(viirs_path) if viirs_path and Path(viirs_path).exists() else None
 
-    df = merge_features(pm25, weather, aod, static)
+    df = merge_features(pm25, weather, aod, static, osm=osm, viirs=viirs)
     df = add_temporal_features(df)
     return df
 

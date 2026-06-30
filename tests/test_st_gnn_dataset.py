@@ -10,8 +10,7 @@ import pandas as pd
 import pytest
 import torch
 
-from src.st_gnn_data import build_graph
-from src.st_gnn_data import STGNNDataset
+from src.st_gnn import STGNNDataset, build_graph
 
 
 def _make_feature_df(n_nodes: int = 4, n_dates: int = 5, seed: int = 0) -> pd.DataFrame:

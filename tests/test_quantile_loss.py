@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 import torch
 
-from src.st_gnn_training import pinball_loss, coverage_and_width
+from src.st_gnn import coverage_and_width, pinball_loss
 
 
 def test_pinball_loss_non_negative():

@@ -162,7 +162,7 @@ def _patch_client_and_process(monkeypatch, outcomes):
     monkeypatch.setattr(
         client_module,
         "_process_response",
-        lambda response, handler: _fake_weather_response(),
+        lambda response, **kwargs: _fake_weather_response(),
     )
     return fake_session
 
@@ -259,12 +259,12 @@ def test_fetch_batch_raises_after_max_rate_limits(monkeypatch):
 def test_aod_at_points_prefers_modis_when_token_present(monkeypatch):
     points = pd.DataFrame({"point_id": ["p1"], "lat": [1.0], "lon": [2.0]})
 
-    def fake_modis(pts, start, end, fallback=False, **kwargs):
+    def fake_modis(pts, start, end, **kwargs):
         return pd.DataFrame({"source": ["modis"]})
 
     with patch.dict("os.environ", {"LAADS_APP_TOKEN": "fake-token"}):
         with patch.object(openmeteo, "daily_aod_at_points", return_value=pd.DataFrame({"source": ["openmeteo"]})):
-            with patch("src.modis_lads_aod.modis_aod_at_points", fake_modis):
+            with patch("src.satellite_meteo.modis_aod_at_points", fake_modis):
                 df = openmeteo.aod_at_points(points, "2024-01-01", "2024-01-01")
 
     assert df["source"].iloc[0] == "modis"

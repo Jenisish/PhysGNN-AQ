@@ -1,5 +1,7 @@
 from __future__ import annotations
+
 from typing import Any
+
 import pandas as pd
 
 """Audit and gate helpers for Week-1 data audit.
@@ -267,3 +269,67 @@ def gate1_check(
         "observed": observed,
         "reasons": reasons,
     }
+
+
+def gate2_check(
+    fold_metrics: list[dict[str, Any]],
+    constants: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Gate 2: Does XGBoost leave-station-out R² meet the signal threshold?
+
+    Parameters
+    ----------
+    fold_metrics:
+        List of dicts with at least ``r2`` per fold.
+    constants:
+        Frozen constants dict.  Loaded automatically if ``None``.
+
+    Returns
+    -------
+    dict with ``gate``, ``passed``, ``mean_r2``, ``threshold``,
+    ``action`` (``'proceed'`` | ``'refeature'`` | ``'stop_redesign'``),
+    and ``reasons``.
+    """
+    if constants is None:
+        from src.constants import load_constants
+        constants = load_constants()
+
+    gate_cfg = constants.get("gate3", constants.get("gate2", {}))
+    threshold = float(gate_cfg.get("xgboost_r2_min", 0.60))
+    refeature_min = float(gate_cfg.get("refeature_r2_min", 0.50))
+    max_refeature_tries = int(gate_cfg.get("max_refeature_tries", 2))
+
+    r2_values = [m["r2"] for m in fold_metrics]
+    mean_r2 = float(sum(r2_values) / len(r2_values)) if r2_values else 0.0
+
+    reasons: list[str] = []
+    if mean_r2 >= threshold:
+        action = "proceed"
+        passed = True
+    elif mean_r2 >= refeature_min:
+        action = "refeature"
+        passed = False
+        reasons.append(
+            f"Mean R² {mean_r2:.4f} is between refeature threshold "
+            f"{refeature_min:.2f} and pass threshold {threshold:.2f}. "
+            f"Re-engineer features (max {max_refeature_tries} tries)."
+        )
+    else:
+        action = "stop_redesign"
+        passed = False
+        reasons.append(
+            f"Mean R² {mean_r2:.4f} < {refeature_min:.2f}. "
+            f"Fundamental signal issue — redesign feature pipeline."
+        )
+
+    return {
+        "gate": 2,
+        "passed": passed,
+        "mean_r2": mean_r2,
+        "threshold": threshold,
+        "refeature_min": refeature_min,
+        "action": action,
+        "fold_r2": r2_values,
+        "reasons": reasons,
+    }
+

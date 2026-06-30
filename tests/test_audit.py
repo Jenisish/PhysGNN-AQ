@@ -9,6 +9,7 @@ from src.gates import (
     assert_registry_totals_positive,
     gate0_check,
     gate1_check,
+    gate2_check,
     join_location_coords,
     openaq_coverage,
     usable_station_mask,
@@ -279,3 +280,41 @@ def test_gate1_fails_when_aod_coverage_is_low():
     result = gate1_check(daily, constants(["Delhi"]))
     assert result["passed"] is False
     assert any("Delhi" in reason for reason in result["reasons"])
+
+
+# ── Gate 2 tests ────────────────────────────────────────────────────────────────
+
+
+def _gate2_constants(r2_min=0.60, refeature_min=0.50):
+    return {
+        "gate3": {
+            "xgboost_r2_min": r2_min,
+            "refeature_r2_min": refeature_min,
+            "max_refeature_tries": 2,
+        },
+    }
+
+
+def test_gate2_passes_above_threshold():
+    folds = [{"r2": 0.70}, {"r2": 0.65}, {"r2": 0.72}]
+    result = gate2_check(folds, _gate2_constants())
+    assert result["passed"] is True
+    assert result["action"] == "proceed"
+    assert result["mean_r2"] > 0.60
+
+
+def test_gate2_refeature_between_thresholds():
+    folds = [{"r2": 0.55}, {"r2": 0.52}, {"r2": 0.54}]
+    result = gate2_check(folds, _gate2_constants())
+    assert result["passed"] is False
+    assert result["action"] == "refeature"
+    assert 0.50 <= result["mean_r2"] < 0.60
+
+
+def test_gate2_stop_below_minimum():
+    folds = [{"r2": 0.30}, {"r2": 0.25}, {"r2": 0.20}]
+    result = gate2_check(folds, _gate2_constants())
+    assert result["passed"] is False
+    assert result["action"] == "stop_redesign"
+    assert result["mean_r2"] < 0.50
+

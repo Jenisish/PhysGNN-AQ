@@ -1,15 +1,17 @@
 from __future__ import annotations
+
+import re
 import time
 from collections.abc import Iterable
+from pathlib import Path
 from typing import Any
+
 import numpy as np
 import pandas as pd
 import requests
-from src.constants import INGESTION_OPENAQ_MAX_PAGES
-import re
-from pathlib import Path
-from src.utils import add_local_date, hourly_to_valid_daily, haversine_distance
-from src.constants import LABEL_DAILY_VALID_MIN_HOURS
+
+from src.constants import INGESTION_OPENAQ_MAX_PAGES, LABEL_DAILY_VALID_MIN_HOURS
+from src.utils import add_local_date, haversine_distance, hourly_to_valid_daily
 
 """OpenAQ v3 ingestion helpers.
 
@@ -254,10 +256,6 @@ do not contain lat/lon.
 
 
 
-_openaq_endpoint = _endpoint
-_openaq_iter_pages = _iter_pages
-
-
 def _normalize_name(name: str | None) -> str:
     if not name:
         return ""
@@ -283,13 +281,13 @@ def fetch_cpcb_station_locations(
     limit: int = 100,
 ) -> pd.DataFrame:
     """Fetch CPCB station metadata from OpenAQ v3 (coordinates only)."""
-    url = _openaq_endpoint(base, "locations")
+    url = _endpoint(base, "locations")
     params: dict[str, Any] = {
         "iso": iso,
         "providers_id": str(provider_id),
     }
     rows = []
-    for location in _openaq_iter_pages(url, headers, params, limit):
+    for location in _iter_pages(url, headers, params, limit):
         coords = location.get("coordinates") or {}
         lat = coords.get("latitude")
         lon = coords.get("longitude")

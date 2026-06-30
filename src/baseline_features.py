@@ -1,11 +1,14 @@
 from __future__ import annotations
+
 import re
 from pathlib import Path
+
 import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
+
 from src.constants import load_constants
-from src.utils import haversine_distance
+from src.utils import aod_rh_pbl_adjustment, haversine_distance
 
 """Non-leaking feature engineering helpers for PhysGNN-AQ baselines."""
 
@@ -113,12 +116,8 @@ def engineer_features(df: pd.DataFrame) -> pd.DataFrame:
     df["blh_x_ws"] = df["blh_mean"] * df["ws10_mean"]
 
     # Core physics feature: AOD corrected for hygroscopic growth and BL dilution.
-    # aod_rh_pbl_adj = aod * (1/(1 - RH/100))^0.6 / (BLH + 100)
-    rh_fraction = df["rh_mean"].clip(upper=99.0) / 100.0
-    df["aod_rh_pbl_adj"] = (
-        df["aod_550_mean"]
-        * (1.0 / (1.0 - rh_fraction)) ** 0.6
-        / (df["blh_mean"].clip(lower=1.0) + 100.0)
+    df["aod_rh_pbl_adj"] = aod_rh_pbl_adjustment(
+        df["aod_550_mean"], df["rh_mean"], df["blh_mean"]
     )
 
     # Fourier temporal terms

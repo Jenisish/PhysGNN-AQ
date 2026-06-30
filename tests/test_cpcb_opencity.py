@@ -10,14 +10,13 @@ import pytest
 
 from src.ingestion_cpcb_openaq import (
     _normalize_name,
+    _resource_station_name,
     _site_token,
+    fetch_package_resources,
     match_station_name,
     read_cpcb_csv,
     station_csv_to_daily,
-    _resource_station_name,
-    fetch_package_resources,
 )
-
 
 # ── _normalize_name ───────────────────────────────────────────────────────
 
@@ -213,6 +212,6 @@ def test_fetch_package_resources_raises_on_bad_status(monkeypatch):
         def json(self):
             return {}
 
-    monkeypatch.setattr("src.ingestion_cpcb_openaq.requests.get", lambda *a, **kw: FakeResponse())
+    monkeypatch.setattr("src.ingestion_cpcb_openaq.requests.get", lambda *a, **_: FakeResponse())
     with pytest.raises(requests.HTTPError):
         fetch_package_resources("https://ckan.example.com", "delhi-aq")
